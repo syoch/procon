@@ -63,10 +63,11 @@
 
     // タイルレイヤの追加
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      // 経路探索では道路の幅員に国土地理院の道路中心線 (提供実験) を使っているため、出典を併記する
+      // 経路探索では道路の幅員に国土地理院の道路中心線 (提供実験) を、交差点の見通しに PLATEAU の建築物モデルを使っているため、出典を併記する
       attribution:
         'Map data &copy; <a href="https://www.openstreetmap.org/">OpenStreetMap</a> contributors' +
-        ' | 道路幅員: <a href="https://github.com/gsi-cyberjapan/experimental_rdcl">国土地理院</a>',
+        ' | 道路幅員: <a href="https://github.com/gsi-cyberjapan/experimental_rdcl">国土地理院</a>' +
+        ' | 建物: <a href="https://www.mlit.go.jp/plateau/">3D都市モデル (Project PLATEAU) 国土交通省</a>',
       maxZoom: 18,
     }).addTo(map);
 

@@ -19,6 +19,10 @@ import type { GsiRoadSegment } from '$lib/gsi/parse';
 import { GSI_FETCH_BUDGET_MS, MAX_GSI_TILES, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, type GsiTile } from '$lib/gsi';
 import { gsiCacheManager } from '$lib/gsi/fs-cache-manager';
 import { fetchGsiRoadTile } from '$lib/gsi/gsi-fetcher';
+import { meshesAlongPath, MAX_PLATEAU_MESHES, PLATEAU_FETCH_BUDGET_MS, requirePlateauObstacles, VIEW_HEIGHT_M, type PlateauObstacleMap } from '$lib/plateau';
+import { plateauCacheManager } from '$lib/plateau/fs-cache-manager';
+import { fetchPlateauMesh, isPlateauEnabled } from '$lib/plateau/plateau-fetcher';
+import { applyIntersectionVisibility, computeIntersectionVisibility, ObstacleIndex } from '$lib/intersection_view';
 import type { RequestContext } from '$lib/tracing/requestContext';
 import { getBoundaryBox } from '$lib/osm/path-boundary';
 import type { PathFindResult } from '$lib/api/path-find';
@@ -351,23 +355,43 @@ export async function doPathFind(
     addTiles(reqCtx.measure("tilesAlong", () => tilesAlongPath([begin])));
     addTiles(reqCtx.measure("tilesAlong", () => tilesAlongPath([end])));
     const deadline = Date.now() + GSI_FETCH_BUDGET_MS;
+    // PLATEAU の建物 (交差点の見通し) も同じように、経路が通る 3 次メッシュだけを取得する
+    const plateauEnabled = isPlateauEnabled();
+    const meshes = new Set<string>(plateauEnabled ? [...meshesAlongPath([begin]), ...meshesAlongPath([end])] : []);
+    const plateauDeadline = Date.now() + PLATEAU_FETCH_BUDGET_MS;
 
     let result: PathFindResult;
     let pass = 1;
     for (; ; pass++) {
-        const gsiSegments = await reqCtx.measureAsync("gsiFetch", () =>
-            requireGsiRoadSegmentsForTiles([...tiles.values()], gsiCacheManager, fetchGsiRoadTile, {
-                budgetMs: Math.max(0, deadline - Date.now()),
-            }),
-        );
-        result = searchWithWidths(reqCtx, { begin, end, parameters, profile, osmData, rawOsmData, bbox }, gsiSegments);
+        const [gsiSegments, obstacles] = await Promise.all([
+            reqCtx.measureAsync("gsiFetch", () =>
+                requireGsiRoadSegmentsForTiles([...tiles.values()], gsiCacheManager, fetchGsiRoadTile, {
+                    budgetMs: Math.max(0, deadline - Date.now()),
+                }),
+            ),
+            plateauEnabled
+                ? reqCtx.measureAsync("plateauFetch", () =>
+                    requirePlateauObstacles([...meshes], plateauCacheManager, fetchPlateauMesh, {
+                        heightM: VIEW_HEIGHT_M,
+                        budgetMs: Math.max(0, plateauDeadline - Date.now()),
+                    }),
+                )
+                : Promise.resolve(null),
+        ]);
+        result = searchWithWidths(reqCtx, { begin, end, parameters, profile, osmData, rawOsmData, bbox }, gsiSegments, obstacles);
         if (!result.found) break;
 
         const coords = result.coords;
         const newTiles = reqCtx
             .measure("tilesAlong", () => tilesAlongPath(coords))
             .filter((tile) => !tiles.has(tileKey(tile)));
-        if (newTiles.length === 0) break;
+        const newMeshes = plateauEnabled ? meshesAlongPath(coords).filter((mesh) => !meshes.has(mesh)) : [];
+        const meshesFit = meshes.size + newMeshes.length <= MAX_PLATEAU_MESHES;
+        if (newMeshes.length > 0 && !meshesFit) {
+            console.warn(`PLATEAU のメッシュが上限 ${MAX_PLATEAU_MESHES} 枚を超えるため、経路の一部は建物なしで探索します`);
+        }
+        const addableMeshes = meshesFit ? newMeshes : [];
+        if (newTiles.length === 0 && addableMeshes.length === 0) break;
         if (pass >= MAX_GSI_PASSES) {
             console.warn(
                 `探索を ${MAX_GSI_PASSES} 回で打ち切ったため、経路の一部 (タイル ${newTiles.length} 枚分) は幅員なしで探索しています`,
@@ -379,12 +403,13 @@ export async function doPathFind(
             break;
         }
         addTiles(newTiles);
+        addableMeshes.forEach((mesh) => meshes.add(mesh));
     }
 
     if (result.found) {
         const { ratio, known, total } = result.widthCoverage;
         console.info(
-            `幅員データの網羅率 (経路): ${ratio === null ? "-" : (ratio * 100).toFixed(1) + "%"} (${known}/${total} 区間、タイル ${tiles.size} 枚、探索 ${pass} 回、${Date.now() - startedAt}ms)`,
+            `幅員データの網羅率 (経路): ${ratio === null ? "-" : (ratio * 100).toFixed(1) + "%"} (${known}/${total} 区間、タイル ${tiles.size} 枚、PLATEAU メッシュ ${meshes.size} 枚、探索 ${pass} 回、${Date.now() - startedAt}ms)`,
         );
     }
     return result;
@@ -418,13 +443,16 @@ type SearchContext = {
 };
 
 /**
- * 国土地理院の幅員を補った地図で 1 回探索する
+ * 国土地理院の幅員を補い、PLATEAU の建物で交差点の視界スコアを補った地図で 1 回探索する
  * (幅員の補完・狭い道の除去でグラフを書き換えるため、毎回 osmData からグラフを作り直す)
+ *
+ * @param obstacles 指定の高さで切り出した建物 (null なら交差点の見通しを使わない)
  */
 function searchWithWidths(
     reqCtx: RequestContext,
     { begin, end, parameters, profile, osmData, rawOsmData, bbox }: SearchContext,
     gsiSegments: GsiRoadSegment[],
+    obstacles: PlateauObstacleMap | null = null,
 ): PathFindResult {
     const osmGraph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
 
@@ -439,6 +467,12 @@ function searchWithWidths(
     const ccGraph = reqCtx.measure("crossConvert", () => CrossConvert(osmGraph));
     if (ccGraph instanceof Error) {
         throw ccGraph;
+    }
+    // 交差点の見通しを視界スコアに掛ける (建物の有無が分からない交差点はそのまま)
+    if (obstacles && obstacles.coveredMeshes.size > 0) {
+        const visibility = reqCtx.measure("intersectionView", () => computeIntersectionVisibility(osmGraph, new ObstacleIndex(obstacles)));
+        const applied = reqCtx.measure("applyView", () => applyIntersectionVisibility(ccGraph, visibility));
+        reqCtx.log(`plateau-view height=${obstacles.heightM} obstacles=${obstacles.obstacles.length} meshes=${obstacles.coveredMeshes.size} approaches=${visibility.size} crossEdges=${applied}`);
     }
     const mapData = reqCtx.measure("fold2deg", () => fold2DegreeEdges(ccGraph));
     if (mapData instanceof Error) {
