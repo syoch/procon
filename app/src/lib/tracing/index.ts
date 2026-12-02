@@ -1,8 +1,10 @@
 export type PerfMeasurement = {
     entries: {
-        name: string,
-        startTime: number,
-        endTime: number,
+        name: string;
+        startTime: number;
+        endTime: number;
+        userDuration?: number;
+        systemDuration?: number;
     }[],
     start: number,
     end: number
@@ -21,6 +23,10 @@ export function isPerfMeasurement(perf: any): perf is PerfMeasurement {
         if (typeof elem.startTime !== "number")
             return false;
         if (typeof elem.endTime !== "number")
+            return false;
+        if (elem.userDuration && typeof elem.userDuration !== "number")
+            return false;
+        if (elem.systemDuration && typeof elem.systemDuration !== "number")
             return false;
     }
     if (typeof perf.start !== "number")
