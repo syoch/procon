@@ -6,6 +6,8 @@ export class RequestContext {
     name: string;
     startTime: number;
     endTime: number;
+    userDuration: number;
+    systemDuration: number;
   }[];
   requestId: string | undefined;
   constructor(requestedAt: Date, method: string, url: string) {
@@ -75,11 +77,12 @@ export class RequestContext {
     if (this.startTime === undefined) {
       throw new Error("Performance measurement has not been started.");
     }
+    const startCpu = process.cpuUsage();
     const startTime = performance.now();
     const res = fn();
     const endTime = performance.now();
-
-    this.measuredEntries.push({ name, startTime, endTime });
+    const duration = process.cpuUsage(startCpu);
+    this.measuredEntries.push({ name, startTime, endTime, userDuration: duration.user, systemDuration: duration.system });
 
     return res;
   }
@@ -88,11 +91,14 @@ export class RequestContext {
     if (this.startTime === undefined) {
       throw new Error("Performance measurement has not been started.");
     }
+
+    const startCpu = process.cpuUsage();
     const startTime = performance.now();
     const res = await fn();
     const endTime = performance.now();
+    const duration = process.cpuUsage(startCpu);
 
-    this.measuredEntries.push({ name, startTime, endTime });
+    this.measuredEntries.push({ name, startTime, endTime, userDuration: duration.user, systemDuration: duration.system });
 
     return res;
   }
@@ -101,10 +107,12 @@ export class RequestContext {
     if (this.startTime === undefined) {
       throw new Error("Performance measurement has not been started.");
     }
+    const startCpu = process.cpuUsage();
     const startTime = performance.now();
     return () => {
       const endTime = performance.now();
-      this.measuredEntries.push({ name, startTime, endTime });
+      const duration = process.cpuUsage(startCpu);
+      this.measuredEntries.push({ name, startTime, endTime, userDuration: duration.user, systemDuration: duration.system });
     };
   }
 };

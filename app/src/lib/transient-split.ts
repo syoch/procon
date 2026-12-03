@@ -91,7 +91,7 @@ export function findNearestEdge(graph: App.SearchGraph, point: App.Coordinate, a
     if (allowedEdges && !allowedEdges.has(edgeId)) {
       continue;
     }
-    
+
     for (const subEdge of edge.segments) {
       const begin = subEdge.begin_coordinate;
       const end = subEdge.end_coordinate;
@@ -148,6 +148,7 @@ export function transientSplit(graph: App.SearchGraph, point: App.Coordinate, al
     sidewalk: segmentToSplit.sidewalk,
     maxspeed: segmentToSplit.maxspeed,
     lanes: segmentToSplit.lanes,
+    tags: segmentToSplit.tags,
   };
   const newSegment2: App.Segment = {
     begin_coordinate: projection,
@@ -157,6 +158,7 @@ export function transientSplit(graph: App.SearchGraph, point: App.Coordinate, al
     sidewalk: segmentToSplit.sidewalk,
     maxspeed: segmentToSplit.maxspeed,
     lanes: segmentToSplit.lanes,
+    tags: segmentToSplit.tags,
   };
 
   const newEdge1 = {

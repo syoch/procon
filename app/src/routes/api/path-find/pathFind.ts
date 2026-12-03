@@ -117,126 +117,238 @@ function calcTotalDistance(path: App.Coordinate[]) {
  * 指定されたエッジの実際の距離（セグメントがある場合はその総和）を測定する関数
  */
 function getEdgeDistance(
-  mapData: App.SearchGraph,
-  edge: App.SearchGraph['edges'][App.EdgeId],
-  reversed: boolean,
-  current: App.NodeId,
-  nextNodeId: App.NodeId,
+    mapData: App.SearchGraph,
+    edge: App.SearchGraph['edges'][App.EdgeId],
+    reversed: boolean,
+    current: App.NodeId,
+    nextNodeId: App.NodeId,
 ): number {
-  let segmentDist = 0;
+    let segmentDist = 0;
 
-  if ("segments" in edge && edge.segments.length > 0) {
-    let prevCoord = mapData.nodes[reversed ? edge.end : edge.begin].coordinate;
-    const segments = reversed ? [...edge.segments].reverse() : edge.segments;
+    if ("segments" in edge && edge.segments.length > 0) {
+        let prevCoord = mapData.nodes[reversed ? edge.end : edge.begin].coordinate;
+        const segments = reversed ? [...edge.segments].reverse() : edge.segments;
 
-    for (const seg of segments) {
-      const targetCoord = reversed ? seg.begin_coordinate : seg.end_coordinate;
-      segmentDist += distanceOf(prevCoord, targetCoord);
-      prevCoord = targetCoord;
+        for (const seg of segments) {
+            const targetCoord = reversed ? seg.begin_coordinate : seg.end_coordinate;
+            segmentDist += distanceOf(prevCoord, targetCoord);
+            prevCoord = targetCoord;
+        }
+
+        const endCoord = mapData.nodes[nextNodeId].coordinate;
+        segmentDist += distanceOf(prevCoord, endCoord);
+    } else {
+        const beginCoord = mapData.nodes[current].coordinate;
+        const endCoord = mapData.nodes[nextNodeId].coordinate;
+        segmentDist = distanceOf(beginCoord, endCoord);
     }
 
-    const endCoord = mapData.nodes[nextNodeId].coordinate;
-    segmentDist += distanceOf(prevCoord, endCoord);
-  } else {
-    const beginCoord = mapData.nodes[current].coordinate;
-    const endCoord = mapData.nodes[nextNodeId].coordinate;
-    segmentDist = distanceOf(beginCoord, endCoord);
-  }
+    return segmentDist;
+}
 
-  return segmentDist;
+/** 辺の進行方向の向き。start は辺に入った直後、end は辺から出る直前の向き */
+type EdgeVectors = {
+    start: { x: number; y: number };
+    end: { x: number; y: number };
+    /** ほぼ長さがゼロの辺 (交差点の中の辺) かどうか */
+    isZero: boolean;
+};
+
+/**
+ * 進行方向に沿った、辺の入口側と出口側の向きを求める。
+ * 道は折れ線 (segments) なので、両端のノードを結ぶ直線 (弦) は、交差点での実際の向きとずれる。
+ * そのため、入口側は最初の区間、出口側は最後の区間の向きを使う。
+ */
+function getEdgeVectors(
+    mapData: App.SearchGraph,
+    edge: App.SearchGraph['edges'][App.EdgeId],
+    reversed: boolean,
+    current: App.NodeId,
+    nextNodeId: App.NodeId,
+): EdgeVectors {
+    const EPS = 0.000001; // ほぼ長さがゼロとみなす長さ (度)
+    const isLong = (v: { x: number; y: number }) => Math.sqrt(v.x * v.x + v.y * v.y) >= EPS;
+
+    const from = mapData.nodes[current].coordinate;
+    const to = mapData.nodes[nextNodeId].coordinate;
+    const chord = { x: to.lng - from.lng, y: to.lat - from.lat };
+
+    if (!("segments" in edge) || edge.segments.length === 0) {
+        return { start: chord, end: chord, isZero: !isLong(chord) };
+    }
+
+    // 進行方向に並べた各区間の向き (長さがゼロの区間は除く)
+    const segments = reversed ? [...edge.segments].reverse() : edge.segments;
+    const dirs = segments
+        .map((seg) =>
+            reversed
+                ? { x: seg.begin_coordinate.lng - seg.end_coordinate.lng, y: seg.begin_coordinate.lat - seg.end_coordinate.lat }
+                : { x: seg.end_coordinate.lng - seg.begin_coordinate.lng, y: seg.end_coordinate.lat - seg.begin_coordinate.lat },
+        )
+        .filter(isLong);
+    if (dirs.length === 0) {
+        return { start: chord, end: chord, isZero: true };
+    }
+    return { start: dirs[0], end: dirs[dirs.length - 1], isZero: false };
 }
 
 function getVectorAngle(
-  v1: { x: number; y: number },
-  v2: { x: number; y: number },
+    v1: { x: number; y: number },
+    v2: { x: number; y: number },
 ): number {
-  const dot = v1.x * v2.x + v1.y * v2.y;
-  const len1 = Math.sqrt(v1.x * v1.x + v1.y * v1.y);
-  const len2 = Math.sqrt(v2.x * v2.x + v2.y * v2.y);
-  if (len1 === 0 || len2 === 0) return 0;
+    const dot = v1.x * v2.x + v1.y * v2.y;
+    const len1 = Math.sqrt(v1.x * v1.x + v1.y * v1.y);
+    const len2 = Math.sqrt(v2.x * v2.x + v2.y * v2.y);
+    if (len1 === 0 || len2 === 0) return 0;
 
-  let cosTheta = dot / (len1 * len2);
-  cosTheta = Math.max(-1, Math.min(1, cosTheta));
-  return (Math.acos(cosTheta) * 180) / Math.PI;
+    let cosTheta = dot / (len1 * len2);
+    cosTheta = Math.max(-1, Math.min(1, cosTheta));
+    return (Math.acos(cosTheta) * 180) / Math.PI;
 }
 
 function getCrossProduct2D(
-  v1: { x: number; y: number },
-  v2: { x: number; y: number },
+    v1: { x: number; y: number },
+    v2: { x: number; y: number },
 ): number {
-  return v1.x * v2.y - v1.y * v2.x;
+    return v1.x * v2.y - v1.y * v2.x;
 }
 
 /**
  * キャッシュされたベクトルの中から、長さが十分にある手前の有効なベクトルを探す関数
  */
 function getValidPrevVector(
-  vectorCache: { x: number; y: number; isZero: boolean }[],
-  currentIndex: number,
+    vectorCache: EdgeVectors[],
+    currentIndex: number,
 ) {
-  let k = currentIndex - 1;
-  while (k >= 0) {
-    if (!vectorCache[k].isZero) {
-      return vectorCache[k];
+    let k = currentIndex - 1;
+    while (k >= 0) {
+        if (!vectorCache[k].isZero) {
+            return vectorCache[k];
+        }
+        k--;
     }
-    k--;
-  }
-  return null;
+    return null;
 }
 
 /**
  * キャッシュされたベクトルの中から、長さが十分にある先の有効なベクトルを探す関数
  */
 function getValidNextVector(
-  vectorCache: { x: number; y: number; isZero: boolean }[],
-  currentIndex: number,
+    vectorCache: EdgeVectors[],
+    currentIndex: number,
 ) {
-  let k = currentIndex;
-  while (k < vectorCache.length) {
-    if (!vectorCache[k].isZero) {
-      return vectorCache[k];
+    let k = currentIndex;
+    while (k < vectorCache.length) {
+        if (!vectorCache[k].isZero) {
+            return vectorCache[k];
+        }
+        k++;
     }
-    k++;
-  }
-  return null;
+    return null;
 }
 
 /**
  * 修正版：交差点での右折・左折・直進を判定する関数（キャッシュを使用）
  */
 function judgeTurnTypeWithCache(
-  vectorCache: { x: number; y: number; isZero: boolean }[],
-  currentIndex: number,
+    vectorCache: EdgeVectors[],
+    currentIndex: number,
 ): "straight" | "left" | "right" | "uturn" {
-  const vIn = getValidPrevVector(vectorCache, currentIndex);
-  const vOut = getValidNextVector(vectorCache, currentIndex);
+    const prev = getValidPrevVector(vectorCache, currentIndex);
+    const next = getValidNextVector(vectorCache, currentIndex);
 
-  if (!vIn || !vOut) {
-    return "straight";
-  }
+    if (!prev || !next) {
+        return "straight";
+    }
 
-  const angle = getVectorAngle(vIn, vOut);
-  const cross = getCrossProduct2D(vIn, vOut);
+    // 交差点に入る直前の向き (入る辺の最後の区間) と、出た直後の向き (出る辺の最初の区間)
+    const vIn = prev.end;
+    const vOut = next.start;
 
-// 1. まず直進（20度未満）を弾く
-  if (angle < 20) {
-    return "straight";
-  } 
-  // 2. 次にUターン（160度以上）を弾く
-  else if (angle > 160) {
-    return "uturn";
-  }
+    const angle = getVectorAngle(vIn, vOut);
+    const cross = getCrossProduct2D(vIn, vOut);
 
-  // 3. 残ったもの（20度〜160度）は外積で右左折判定
-  if (cross > 0) {
-    return "left";
-  } else {
-    return "right";
-  }
+    // 1. まず直進（20度未満）を弾く
+    if (angle < 20) {
+        return "straight";
+    }
+    // 2. 次にUターン（160度以上）を弾く
+    else if (angle > 160) {
+        return "uturn";
+    }
+
+    // 3. 残ったもの（20度〜160度）は外積で右左折判定
+    if (cross > 0) {
+        return "left";
+    } else {
+        return "right";
+    }
+}
+
+/**
+ * 進行方向で見て、辺の最後の区間 (交差点の直前に走っている道) のタグ (道路名など)。
+ * 区間がない辺 (交差点の中の辺) は null
+ */
+function getRoadTags(edge: App.SearchGraph['edges'][App.EdgeId], reversed: boolean): Record<string, string> | null {
+    if (!("segments" in edge) || edge.segments.length === 0) return null;
+    const segments = reversed ? [...edge.segments].reverse() : edge.segments;
+    return segments[segments.length - 1].tags ?? null;
 }
 
 /** buildInformationGraph の内部の作業用タグ (API には出さない) */
 type EdgeKind = "segments" | "turn";
+
+export function getCrossingRoadName(mapData: App.SearchGraph, edge: App.MapVCrossEdge): string | null {
+    const intersectionNode = mapData.nodes[edge.begin];
+    if (intersectionNode.type !== "MapVCrossNode") {
+        throw new Error("MapVCrossEdge の始点は MapVCrossNode であるはずです");
+    }
+
+    // 進入元（自分が走ってきた道路）の名前を取得する
+    const entryRoadEdge = intersectionNode.edges
+        .map(edgeId => mapData.edges[edgeId])
+        .find(e => e.type !== "MapVCrossEdge");
+
+    let entryRoadName: string | null = null;
+    if (entryRoadEdge) {
+        const tagsIndex = entryRoadEdge.begin === edge.begin ? 0 : entryRoadEdge.segments.length - 1;
+        // ★ 修正1: tags?.name とすることで tags が undefined でもエラーにならない
+        entryRoadName = entryRoadEdge.segments[tagsIndex].tags?.name ?? null;
+    }
+    // ------------------------------------------------------------
+
+    const groupNodes = intersectionNode.edges
+        .map(edgeId => mapData.edges[edgeId])
+        .filter(internalEdge => internalEdge.type === "MapVCrossEdge")
+        // 交差点内で edge.begin, edge.end のどちらでもないノードに絞って Id をリストする
+        .map(internalEdge => internalEdge.begin === edge.begin ? internalEdge.end : internalEdge.begin)
+        .filter(nodeId => nodeId !== edge.end);
+
+    if (groupNodes.length < 1) {
+        return null;
+    }
+
+    const crossingEdgeName = groupNodes
+        .map(vCrossNodeId => {
+            const neighborEdge = mapData.nodes[vCrossNodeId].edges
+                .map(neighborEdgeId => mapData.edges[neighborEdgeId])
+                .find(neighborEdge => neighborEdge.type !== "MapVCrossEdge");
+
+            if (neighborEdge === undefined) return undefined;
+
+            const tagsIndex = neighborEdge.begin === vCrossNodeId ? 0 : neighborEdge.segments.length - 1;
+            // ★ 修正2: こちらも tags?.name にしてエラーを防ぎ、無ければ null にする
+            return neighborEdge.segments[tagsIndex].tags?.name ?? null;
+        })
+        // ★ 修正3: name が undefined や null ではなく、かつ進入元と違うものを探す
+        .find(name => name != null && name !== entryRoadName);
+
+    if (crossingEdgeName === undefined || crossingEdgeName === null) {
+        return null;
+    }
+
+    return crossingEdgeName;
+}
 
 export function buildInformationGraph(
     mapData: App.SearchGraph,
@@ -251,14 +363,18 @@ export function buildInformationGraph(
     const graphData: App.InformationGraph = {
         type: [],
         distance: [],
+        tags: [],
+        crossingRoadNames: [],
     };
 
     graphData.type.push("start");
     graphData.distance.push(0);
+    graphData.tags.push(null);
+    graphData.crossingRoadNames.push(null);
 
-    // ★ 1. 各エッジを通ったときの「進行方向のベクトル」を全エッジ分あらかじめ記録するキャッシュ
-    const vectorCache: { x: number; y: number; isZero: boolean }[] = [];
-    const stepDataList: { edgeType: EdgeKind; dist: number }[] = [];
+    //1. 各エッジを通ったときの「進行方向のベクトル」を全エッジ分あらかじめ記録するキャッシュ
+    const vectorCache: EdgeVectors[] = [];
+    const stepDataList: { edgeType: EdgeKind; dist: number; tags: Record<string, string> | null, crossingRoadName: string | null }[] = [];
 
     for (let i = 0; i < edgeIds.length; i++) {
         const edgeId = edgeIds[i];
@@ -270,45 +386,42 @@ export function buildInformationGraph(
             throw new Error(`Node ${nextNodeId} not found in mapData`);
         }
 
-        const beginCoord = mapData.nodes[current].coordinate;
-        const endCoord = mapData.nodes[nextNodeId].coordinate;
-
-        // ★ 2. 進行方向のベクトルを作る
-        // (beginCoord は今いるノード、endCoord は次のノードなので、reversed でも current -> next の向きになる)
-        const dx = endCoord.lng - beginCoord.lng;
-        const dy = endCoord.lat - beginCoord.lat;
-        const length = Math.sqrt(dx * dx + dy * dy);
-
-        vectorCache.push({
-            x: dx,
-            y: dy,
-            isZero: length < 0.000001, // ほぼ長さがゼロの交差点エッジかどうか
-        });
+        //2. 進行方向のベクトルを作る (入口側・出口側の向きは、辺の折れ線の区間から求める)
+        vectorCache.push(getEdgeVectors(mapData, edge, reversed, current, nextNodeId));
 
         const dist = getEdgeDistance(mapData, edge, reversed, current, nextNodeId);
 
         // 交差点の中の辺 (長さ 0 の MapVCrossEdge) は、交差点 1 個につき 1 本。ここを判定位置とする
         const edgeType: EdgeKind = edge.type === "MapVCrossEdge" ? "turn" : "segments";
 
-        stepDataList.push({ edgeType, dist });
+        const crossingRoadName = edge.type === "MapVCrossEdge" ? getCrossingRoadName(mapData, edge) : null;
+
+        stepDataList.push({ edgeType, dist, tags: getRoadTags(edge, reversed), crossingRoadName });
+
         current = nextNodeId;
     }
 
-    // ★ 3. キャッシュされたベクトルを使って、交差点の辺の部分で角度・左右判定を行う
+    //3. キャッシュされたベクトルを使って、交差点の辺の部分で角度・左右判定を行う
     for (let i = 0; i < stepDataList.length; i++) {
         const step = stepDataList[i];
 
         if (step.edgeType === "turn") {
             graphData.type.push(judgeTurnTypeWithCache(vectorCache, i));
             graphData.distance.push(0);
+            graphData.tags.push(null);
+            graphData.crossingRoadNames.push(step.crossingRoadName);
         } else {
             graphData.type.push("segments");
             graphData.distance.push(step.dist);
+            graphData.tags.push(step.tags && step.tags.name ? { name: step.tags.name } : null);
+            graphData.crossingRoadNames.push(null);
         }
     }
 
     graphData.type.push("finish");
     graphData.distance.push(0);
+    graphData.tags.push(null);
+    graphData.crossingRoadNames.push(null);
 
     return graphData;
 }
@@ -342,6 +455,19 @@ export async function doPathFind(
     const osmData = profile
         ? reqCtx.measure("trim", () => trimOSMDataByMode(rawOsmData, profile))
         : reqCtx.measure("trim", () => trimOSMDataByWayHighway(rawOsmData, wayHighway));
+    // 幅員で道を除去しないモードでは、地図グラフと交差点変換を 1 回だけ作ってパス間で共有する。
+    // 交差点変換は座標と次数にだけ依存し、幅員では変わらない。
+    // 幅員の補完は、タイルが増えるとより近い区間が見つかって幅が変わりうる。
+    // そのため共有する場合もパスごとに OSM の値へ戻してから補完し直す (searchWithWidths)。
+    // 大型トラックは removeNarrowEdges を交差点変換より先に掛ける必要があるため、ループの中で作り直す。
+    const graph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
+    const converted = reqCtx.measure("crossConvert", () => CrossConvert(graph));
+    if (converted instanceof Error) {
+        throw converted;
+    }
+    let osmGraph = graph;
+    let crossGraph = converted;
+
     // 国土地理院の幅員は、探索範囲全体ではなく経路の周りのタイルだけ使う (長い経路でタイル数の上限を超えないようにするため)。
     // 1. 始点・終点の周りのタイルで探索する
     // 2. 見つかった経路の周りのタイルを足して、もう一度探索する (経路が変わったら、その周りのタイルも足して繰り返す)
@@ -378,7 +504,7 @@ export async function doPathFind(
                 )
                 : Promise.resolve(null),
         ]);
-        result = searchWithWidths(reqCtx, { begin, end, parameters, profile, osmData, rawOsmData, bbox }, gsiSegments, obstacles);
+        result = searchWithWidths(reqCtx, { begin, end, parameters, profile, osmGraph, crossGraph, osmData, rawOsmData, bbox }, gsiSegments, obstacles);
         if (!result.found) break;
 
         const coords = result.coords;
@@ -435,7 +561,19 @@ type SearchContext = {
     end: App.Coordinate;
     parameters: App.SearchParameters;
     profile: ModeProfile | undefined;
-    /** モードで絞り込んだ地図データ */
+    /**
+     * モードで絞り込んだ地図データから作ったグラフ。
+     * 幅員で道を除去するモード (大型トラック) はループの中で作り直すため undefined になる。
+     * 幅員の補完をやり直すときの OSM の値の出どころでもある (パス間で共有しても壊さない)。
+     */
+    osmGraph: App.OSMGraph;
+    /**
+     * 交差点変換済みのグラフ。
+     * 幅員で道を除去するモード (大型トラック) はループの中で作るため undefined になる。
+     * それ以外のモードは 1 回だけ作ってパス間で共有する。
+     */
+    crossGraph: App.CrossConvertedGraph | undefined;
+    /** モードで絞り込んだ地図データ (大型トラックのグラフをループの中で作り直すのに使う) */
     osmData: App.OSMData;
     /** 絞り込む前の地図データ (急カーブの交差点の判定に使う) */
     rawOsmData: App.OSMData;
@@ -450,18 +588,37 @@ type SearchContext = {
  */
 function searchWithWidths(
     reqCtx: RequestContext,
-    { begin, end, parameters, profile, osmData, rawOsmData, bbox }: SearchContext,
+    { begin, end, parameters, profile, crossGraph: sharedCrossGraph, osmGraph, osmData, rawOsmData, bbox }: SearchContext,
     gsiSegments: GsiRoadSegment[],
     obstacles: PlateauObstacleMap | null = null,
 ): PathFindResult {
-    const osmGraph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
-
-    // 国土地理院の幅員区分で、幅が分からない車道の幅を補う (取得できなかったタイルは幅なしのまま続行する)
-    reqCtx.measure("gsiWidths", () => applyGsiWidths(osmGraph, new GsiRoadIndex(gsiSegments)));
-    // 大型トラックなど、幅の下限があるモードでは狭すぎる道を取り除く (幅が分からない道は残す)
-    const minRoadWidth = profile?.minRoadWidth;
-    if (minRoadWidth) {
-        reqCtx.measure("narrowEdges", () => removeNarrowEdges(osmGraph, minRoadWidth));
+    let crossGraph: App.CrossConvertedGraph;
+    if (sharedCrossGraph && osmGraph) {
+        // 前のパスで補完した幅員を OSM の値に戻す (幅員で道は除去しないので、トポロジは変わらない)
+        for (const edge of Object.values(sharedCrossGraph.edges)) {
+            if (edge.type === "MapVCrossEdge") {
+                continue;
+            }
+            edge.width = osmGraph.edges[edge.id]?.width ?? null;
+        }
+        // 現在のタイル集合で幅員を補完し直す (単調に埋めるのではなく、毎回この時点の最良の対応を採る)
+        reqCtx.measure("gsiWidths", () => applyGsiWidths(sharedCrossGraph, new GsiRoadIndex(gsiSegments)));
+        crossGraph = sharedCrossGraph;
+    } else {
+        // 大型トラックは幅員で道を除去するので、幅員を入れてから交差点変換する (毎パス作り直す)
+        const graph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
+        // 国土地理院の幅員区分で、幅が分からない車道の幅を補う (取得できなかったタイルは幅なしのまま続行する)
+        reqCtx.measure("gsiWidths", () => applyGsiWidths(graph, new GsiRoadIndex(gsiSegments)));
+        // 大型トラックなど、幅の下限があるモードでは狭すぎる道を取り除く (幅が分からない道は残す)
+        const minRoadWidth = profile?.minRoadWidth;
+        if (minRoadWidth) {
+            reqCtx.measure("narrowEdges", () => removeNarrowEdges(graph, minRoadWidth));
+        }
+        const converted = reqCtx.measure("crossConvert", () => CrossConvert(graph));
+        if (converted instanceof Error) {
+            throw converted;
+        }
+        crossGraph = converted;
     }
 
     const ccGraph = reqCtx.measure("crossConvert", () => CrossConvert(osmGraph));

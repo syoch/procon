@@ -8,7 +8,7 @@ import { parseLanes, parseMaxspeed } from "../travel_speed";
 
 /**
  * @brief OSM の返答情報を OSMGraph 型へ変換する
- * @param {App.OSMData} osmMap 
+ * @param {App.OSMData} osmMap
  */
 export function transformOSMMapToOSMGraph(osmMap) {
   const { rawNodes, rawWays } = splitElements(osmMap);
@@ -199,6 +199,13 @@ function buildGraphFromWays(rawNodes, rawWays) {
         existing.sidewalk = mergeSidewalk(existing.sidewalk, tags.sidewalk ?? null);
         existing.maxspeed = mergeMax(existing.maxspeed, maxspeed);
         existing.lanes = mergeMax(existing.lanes, lanes);
+        // name / ref は既存に無く、今回の way にあるときだけ引き継ぐ
+        if (!existing.tags.name && tags.name) {
+          existing.tags.name = tags.name;
+        }
+        if (!existing.tags.ref && tags.ref) {
+          existing.tags.ref = tags.ref;
+        }
         continue;
       }
 
@@ -218,6 +225,7 @@ function buildGraphFromWays(rawNodes, rawWays) {
         maxspeed,
         lanes,
         direction,
+        tags: { ...tags }
       };
 
       edges[edgeId] = edge;
