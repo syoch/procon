@@ -8,7 +8,7 @@ import { parseLanes, parseMaxspeed } from "../travel_speed";
 
 /**
  * @brief OSM の返答情報を OSMGraph 型へ変換する
- * @param {App.OSMData} osmMap 
+ * @param {App.OSMData} osmMap
  */
 export function transformOSMMapToOSMGraph(osmMap) {
   const { rawNodes, rawWays } = splitElements(osmMap);
@@ -197,24 +197,15 @@ function buildGraphFromWays(rawNodes, rawWays) {
         existing.highway = mergeHighway(existing.highway, tags.highway ?? "");
         existing.width = mergeWidth(existing.width, width);
         existing.sidewalk = mergeSidewalk(existing.sidewalk, tags.sidewalk ?? null);
-<<<<<<< HEAD:app/src/lib/map_loader/osm.js
-
-       // 既存のエッジに name がなく、新しく見つけた方のタグに name がある場合のみ引き継ぐ
-      if (!existing.tags.name && tags.name) {
-        existing.tags.name = tags.name;
-      }
-
-      // ref も同様に引き継ぐ
-      if (!existing.tags.ref && tags.ref) {
-        existing.tags.ref = tags.ref;
-      }
-=======
         existing.maxspeed = mergeMax(existing.maxspeed, maxspeed);
         existing.lanes = mergeMax(existing.lanes, lanes);
         // name / ref は既存に無く、今回の way にあるときだけ引き継ぐ
-        if (!existing.tags.name && tags.name) existing.tags.name = tags.name;
-        if (!existing.tags.ref && tags.ref) existing.tags.ref = tags.ref;
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330:app/src/lib/osm/graph.js
+        if (!existing.tags.name && tags.name) {
+          existing.tags.name = tags.name;
+        }
+        if (!existing.tags.ref && tags.ref) {
+          existing.tags.ref = tags.ref;
+        }
         continue;
       }
 
@@ -234,13 +225,7 @@ function buildGraphFromWays(rawNodes, rawWays) {
         maxspeed,
         lanes,
         direction,
-<<<<<<< HEAD:app/src/lib/map_loader/osm.js
         tags: { ...tags }
-=======
-        // 1 本の way の各エッジで同じオブジェクトを共有しないようコピーする
-        // (共有すると、1 区間の name を書き換えたときに他の区間へ伝染する)
-        tags: { ...tags },
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330:app/src/lib/osm/graph.js
       };
 
       edges[edgeId] = edge;

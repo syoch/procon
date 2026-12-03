@@ -22,14 +22,11 @@
 	import widenaviLogo from "$lib/assets/widenavi-logo.svg";
 	import straightLogo from "$lib/assets/straight-logo.svg";
 	import turnrightLogo from "$lib/assets/turnright-logo.svg";
-	import turnleftLogo from "$lib/assets/turnleft-logo.svg"
+	import turnleftLogo from "$lib/assets/turnleft-logo.svg";
 	import startpointLogo from "$lib/assets/startpoint-logo.svg";
 	import finishpointLogo from "$lib/assets/finishpoint-logo.svg";
 	import uturnLogo from "$lib/assets/Uturn-logo.svg";
-	import {
-		MainAppContext,
-		type ParameterVariant,
-	} from "$lib/app_state.svelte";
+	import { MainAppContext, type ParameterVariant } from "$lib/app_state.svelte";
 	import { SelectMarker } from "$lib/utils/selectMarker.svelte";
 	import { MODE_IDS, MODE_PROFILES } from "$lib/mode_profiles";
 	import VehicleSelect from "$lib/components/figma/VehicleSelect.svelte";
@@ -57,14 +54,14 @@
 	let widthCoverage = $state<WidthCoverage | undefined>(undefined);
 	/** 手動・自動を問わず検索を実行済みか（$state ではない） */
 	let hasSearched = false;
-<<<<<<< HEAD
-	let informationGraph=$state<App.InformationGraph>({ type: [], distance: [], tags: [] ,crossingRoadNames: []});
-
-=======
 	/** 最後に始めた検索の応答だけを画面に反映するための目印（$state ではない） */
 	const latestSearch = createLatestGuard();
-	let informationGraph=$state<App.InformationGraph>({ type: [], distance: [], tags: [] ,crossingRoadNames: []});
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330
+	let informationGraph = $state<App.InformationGraph>({
+		type: [],
+		distance: [],
+		tags: [],
+		crossingRoadNames: [],
+	});
 	// 移動モード (徒歩・自転車・車・バイク・大型トラック) ごとのプリセット。
 	// 表示名と重みは mode_profiles.ts を唯一の定義元とし、ここでは並べるだけにする
 	const parameterVariants: ParameterVariant[] = MODE_IDS.map((mode) => ({
@@ -73,9 +70,7 @@
 		...MODE_PROFILES[mode].defaultParameters,
 	}));
 	const locationProvider = async (q: string) => {
-		const res = await fetch(
-			`/api/location?q=${encodeURIComponent(q)}&limit=5`,
-		);
+		const res = await fetch(`/api/location?q=${encodeURIComponent(q)}&limit=5`);
 		if (!res.ok) return [];
 		const data = (await res.json()) as {
 			candidates?: import("$lib/app_state.svelte").LocationCandidate[];
@@ -84,7 +79,11 @@
 	};
 
 	// 初期選択は「車」
-	const ctx = MainAppContext.create(locationProvider, parameterVariants, MODE_IDS.indexOf("car"));
+	const ctx = MainAppContext.create(
+		locationProvider,
+		parameterVariants,
+		MODE_IDS.indexOf("car"),
+	);
 
 	function onClick(lat: number, lng: number) {
 		console.debug("Clicked at", lat, lng);
@@ -93,13 +92,11 @@
 		}
 
 		let locationState =
-			ctx.state.locationSelection === "begin"
-				? ctx.state.begin
-				: ctx.state.end;
+			ctx.state.locationSelection === "begin" ? ctx.state.begin : ctx.state.end;
 		locationState.state = "confirmed";
 		locationState.query = `${lat}, ${lng}`;
 		locationState.displayName = undefined;
-		ctx.state.setCoordinate(ctx.state.locationSelection, {lat, lng});
+		ctx.state.setCoordinate(ctx.state.locationSelection, { lat, lng });
 	}
 	$effect(() => {
 		const coordinate = ctx.state.coordinate("begin");
@@ -174,29 +171,32 @@
 		totalTime = undefined;
 		widthCoverage = undefined;
 		sharpTurns = [];
-		informationGraph = { type: [], distance: [], tags: [], crossingRoadNames: []};
+		informationGraph = {
+			type: [],
+			distance: [],
+			tags: [],
+			crossingRoadNames: [],
+		};
 
 		const totalSlider = slider1 + slider2 + slider3;
 
 		const params: App.SearchParameters = {
-<<<<<<< HEAD
 			...ctx.searchParameters,
+			lambda: sliderToLambda(speedSafety),
 			mix_score_weight: totalSlider === 0 ? 0 : slider1 / totalSlider,
 			view_score_weight: totalSlider === 0 ? 0 : slider2 / totalSlider,
 			width_score_weight: totalSlider === 0 ? 0 : slider3 / totalSlider,
 		};
-=======
-    		...ctx.searchParameters,
-			lambda: sliderToLambda(speedSafety),
-    		mix_score_weight: totalSlider === 0 ? 0 : slider1 / totalSlider,
-    		view_score_weight: totalSlider === 0 ? 0 : slider2 / totalSlider,
-    		width_score_weight: totalSlider === 0 ? 0 : slider3 / totalSlider,		};
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330
-
 
 		// 送るのは重みの数値だけ (プリセットの表示名などは含めない)
-		const { lambda, mix_score_weight, view_score_weight, width_score_weight } = params;
-		const parameters = { lambda, mix_score_weight, view_score_weight, width_score_weight };
+		const { lambda, mix_score_weight, view_score_weight, width_score_weight } =
+			params;
+		const parameters = {
+			lambda,
+			mix_score_weight,
+			view_score_weight,
+			width_score_weight,
+		};
 		const mode = ctx.searchMode;
 		// 検索中はスピナーを出す。応答でもエラーでも finally で必ず消す
 		isSearching = true;
@@ -230,38 +230,23 @@
 				if (!isLatest()) return true;
 				// 上限超過などは応答の message をそのまま表示する
 				const body: { message?: unknown } = await res.json().catch(() => ({}));
-				error = typeof body.message === "string" ? body.message : `/api/path-find API エラー: ${res.status}`;
+				error =
+					typeof body.message === "string"
+						? body.message
+						: `/api/path-find API エラー: ${res.status}`;
 				return false;
 			}
 
 			try {
 				const resObj: PathFindResult = await res.json();
 
-<<<<<<< HEAD
-		try {
-			await fetch("/api/preload-osm", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-			  minLat,
-			  minLng,
-			  maxLat,
-			  maxLng
-			}),
-  		});
-
-		} catch (e) {
-			console.error("Error loading map:", e);
-		} finally {
-			
-=======
 				if (!resObj.found) {
 					if (!isLatest()) return true;
 					// 到達できない理由 (目的地の近くに通れる道が無い など) をそのまま表示する
 					error = resObj.message ?? "経路が見つかりませんでした。";
 					return false;
 				}
-				
+
 				// 待っている間に次の検索が始まっていたら、この応答は反映しない (失敗ではないので true)
 				if (!isLatest()) return true;
 				pathResult = resObj.coords;
@@ -277,11 +262,11 @@
 				error = "サーバー応答の読み取りエラーが発生しました";
 				return false;
 			}
-			return true;		} finally {
+			return true;
+		} finally {
 			if (isLatest()) {
 				isSearching = false;
 			}
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330
 		}
 	}
 
@@ -313,7 +298,7 @@
 		if (!ctx.state.booted) return;
 		if (ctx.state.appState !== "menu-result") return;
 		if (hasSearched) return;
-		
+
 		(async () => {
 			if (!(await startSearch())) {
 				// 経路が出せない共有リンクでは詳細メニューへ戻す
@@ -327,20 +312,12 @@
 	let isSearching = $state(false);
 	//スライダー初期値
 	let slider1 = $state(50);
-<<<<<<< HEAD
 	let slider2 = $state(50);
 	let slider3 = $state(50);
-
-=======
-    let slider2 = $state(50);
-    let slider3 = $state(50);
 	/** 速さ⇔安全スライダーの位置 (車種を変えても保つ) */
 	let speedSafety = $state(SPEED_SAFETY_CENTER);
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330
-	$effect(()=> { 
-		const params = ctx.state.parameterVariants[
-	  		ctx.state.selectedVariantIndex
-		];
+	$effect(() => {
+		const params = ctx.state.parameterVariants[ctx.state.selectedVariantIndex];
 		slider1 = params.mix_score_weight * 100;
 		slider2 = params.view_score_weight * 100;
 		slider3 = params.width_score_weight * 100;
@@ -348,8 +325,8 @@
 
 	/*交差する道路の名前をソートして比較する関数*/
 	function isSameCrossing(
-		str1: string | null | undefined, 
-		str2: string | null | undefined
+		str1: string | null | undefined,
+		str2: string | null | undefined,
 	): boolean {
 		// どちらかが null や undefined、空文字なら単純比較
 		if (!str1 || !str2) return str1 === str2;
@@ -361,25 +338,45 @@
 
 		return sorted1 === sorted2;
 	}
-
 </script>
 
 <MapViewer bind:map bind:pathResult {sharpTurns} {onClick}></MapViewer>
 
 {#snippet scoreSliders()}
 	<div class="slider-item">
-		<label>混在スコア: {slider1}<br>
-		<input type="range" min="0" max="100" bind:value={slider1} class="custom-slider" />
+		<label>
+			混在スコア: {slider1}<br />
+			<input
+				type="range"
+				min="0"
+				max="100"
+				bind:value={slider1}
+				class="custom-slider"
+			/>
 		</label>
 	</div>
 	<div class="slider-item">
-		<label>視界(曲率)スコア: {slider2}<br>
-		<input type="range" min="0" max="100" bind:value={slider2} class="custom-slider" />
+		<label>
+			視界(曲率)スコア: {slider2}<br />
+			<input
+				type="range"
+				min="0"
+				max="100"
+				bind:value={slider2}
+				class="custom-slider"
+			/>
 		</label>
 	</div>
 	<div class="slider-item">
-		<label>幅員スコア: {slider3}<br>
-		<input type="range" min="0" max="100" bind:value={slider3} class="custom-slider" />
+		<label>
+			幅員スコア: {slider3}<br />
+			<input
+				type="range"
+				min="0"
+				max="100"
+				bind:value={slider3}
+				class="custom-slider"
+			/>
 		</label>
 	</div>
 {/snippet}
@@ -396,9 +393,7 @@
 		<DetailPanel
 			onback={() => {
 				ctx.state.appState =
-					ctx.state.appState === "menu-result"
-						? "menu-detail"
-						: "app";
+					ctx.state.appState === "menu-result" ? "menu-detail" : "app";
 			}}
 		>
 			{#snippet content()}
@@ -425,11 +420,7 @@
 							<VehicleSelect />
 						</div>
 						<div style="flex: 0 0 25px;"></div>
-						<GreenButton
-							label="検索"
-							width={60}
-							onclick={startSearch}
-						/>
+						<GreenButton label="検索" width={60} onclick={startSearch} />
 					</div>
 					<div
 						style="position: absolute; left: 44px; top: 366px; width: 305px;"
@@ -437,53 +428,54 @@
 					>
 						<SpeedSafetySlider bind:value={speedSafety} />
 					</div>
-
 				{:else}
 					<span
 						style="position: absolute; white-space: nowrap; left: 18.3px; top: 100px;"
-						>始点</span
 					>
+						始点
+					</span>
 					<span
 						style="position: absolute; white-space: nowrap; left: 30.7px; top: 140px;"
-						>{ctx.state.begin.query}</span
 					>
-					<span
-						class="addr-scroll" style="top:180px;"
-						>{ctx.state.begin.displayName ?? ""}</span
-					>
+						{ctx.state.begin.query}
+					</span>
+					<span class="addr-scroll" style="top:180px;">
+						{ctx.state.begin.displayName ?? ""}
+					</span>
 					<div class="divider" style="top: 220px;"></div>
 					<span
 						style="position: absolute; white-space: nowrap; left: 18.5px; top: 230px;"
-						>終点</span
 					>
+						終点
+					</span>
 					<span
 						style="position: absolute; white-space: nowrap; left: 32.7px; top: 270px;"
-						>{ctx.state.end.query}</span
 					>
-					<span
-						class="addr-scroll" style="top: 310px;"
-						>{ctx.state.end.displayName ?? ""}</span
-					>
+						{ctx.state.end.query}
+					</span>
+					<span class="addr-scroll" style="top: 310px;">
+						{ctx.state.end.displayName ?? ""}
+					</span>
 					<div class="divider" style="top: 350px;"></div>
-					<span style="position: absolute; white-space: nowrap; left: 32.8px; top: 375px;">
+					<span
+						style="position: absolute; white-space: nowrap; left: 32.8px; top: 375px;"
+					>
 						総走行距離: {((totalDistance ?? 0) / 1000).toFixed(2)} km
 					</span>
 					<!--<span style="position: absolute; white-space: nowrap; left: 32.8px; top: 390px;">
 						総通過交差点数: {totalIntersections ?? 0} 個
 					</span>-->
-<<<<<<< HEAD
-					<div class="divider" style="top: 425.5px;"></div>
-					<div
-						style="position: absolute; top: 454.5px; display: flex;"
-=======
 					{#if totalTime != null}
-						<span style="position: absolute; white-space: nowrap; left: 32.8px; top: 420px;">
-							所要時間の目安: {formatDuration(totalTime)} <span class="summary-note">(信号・渋滞を除く)</span>
+						<span
+							style="position: absolute; white-space: nowrap; left: 32.8px; top: 420px;"
+						>
+							所要時間の目安: {formatDuration(totalTime)}
+							<span class="summary-note">(信号・渋滞を除く)</span>
 						</span>
 					{/if}
-					<div class="divider" style="top: 452px;"></div>					<div
+					<div class="divider" style="top: 452px;"></div>
+					<div
 						style="position: absolute; top: 462px; display: flex;"
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330
 						transition:fade={{ duration: 140 }}
 					>
 						<div style="flex: 0 0 44px;"></div>
@@ -491,339 +483,344 @@
 							<VehicleSelect />
 						</div>
 						<div style="flex: 0 0 25px;"></div>
-						<GreenButton
-							label="検索"
-							width={60}
-							onclick={startSearch}
+						<GreenButton label="検索" width={60} onclick={startSearch} />
+					</div>
+
+					<div
+						style="position: absolute; left: 44px; top: 510px; width: 305px;"
+					>
+						<SpeedSafetySlider
+							bind:value={speedSafety}
+							onchange={researchWithNewBalance}
 						/>
 					</div>
-					
 
- 
-	
-
-<div style="position: absolute; left: 44px; top: 510px; width: 305px;">
-	<SpeedSafetySlider bind:value={speedSafety} onchange={researchWithNewBalance} />
-</div>
-
-<div style="position: absolute; left: 50px; top: 542px;">
-	<button type="button" class="slider-toggle" onclick={() => (showSliders = !showSliders)}>
-		{showSliders ? "▲ スコア調整を閉じる" : "▼ スコアを調整する"}
-	</button>
-</div>
-{#if widthCoverage && widthCoverage.ratio !== null}
-	<span
-		class="summary-note"
-		style="position: absolute; white-space: nowrap; right: 16px; top: 547px;"
-		title="経路の {widthCoverage.total} 区間のうち {widthCoverage.known} 区間で、国土地理院の幅員データが対応付いています。割合が低いほど、道幅による判定が効く区間が少なくなります。"
-	>
-		幅員データ: 経路の {Math.round(widthCoverage.ratio * 100)}%
-	</span>
-{/if}
-
-
-{#if informationGraph && informationGraph.type && informationGraph.type.length > 0}
-		<div class="route-scroll-container">
-		<div class="text-title">経路案内</div>
-
-		<!-- 開始地点 -->
-		<div class="route-row">
-			<img src={startpointLogo} alt="" />
-			<div class="route-info">
-				<div class="text-title">始点</div>
-				<div class="text-sub">{ctx.state.begin.query}</div>
-			</div>
-		</div>
-
-		{#if informationGraph && informationGraph.type.length > 0}
-			<!-- 累積用の変数とステップ分割ロジック -->	
-			{@const steps = (() => {
-				/*交差点数のカウントは，前回曲がった交差点から何個目の交差点かを示している。*/
-				const aggregated = [];
-				let accumDist = 0;
-				let accumCross = 0;
-				let isUTurn = 0;/*Uターン判定用*/
-				let prev_name = "";
-				let distFromPrevCross = 999;
-<<<<<<< HEAD
-=======
-				/* 直前の交差点の横断道路名。配列の添字 (i-2) に依存しないよう変数で持つ */
-				let prevCrossingRoad = "";
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330
-
-				for (let i = 0; i < informationGraph.type.length; i++) {
-					const type = informationGraph.type[i];
-					const distance = informationGraph.distance[i];
-					const name = informationGraph.tags[i - 1]?.name ?? "";
-					const next_name = informationGraph.tags[i + 1]?.name ?? "";
-					const crossingRoad = informationGraph.crossingRoadNames[i] ?? "";
-<<<<<<< HEAD
-					const prev_crossingRoad = informationGraph.crossingRoadNames[i-2] ?? "";
-=======
-					const prev_crossingRoad = prevCrossingRoad;
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330
-					const threshold=21;
-					let isCrossMinusDone = false;
-
-					accumDist += distance;
-					distFromPrevCross += distance;
-
-					//走行距離(accumDist)がしきい値以上になったら、Uターン待ちを解除
-    				if (isUTurn === 1 && accumDist > threshold) {
-						accumCross=0;
-        				isUTurn = 0;
-    				}
-
-					if (type === "start" || type === "segments") {
-						continue;
-					}
-
-					/* Uターンキャンセル・中央分離帯右折の補正処理 */
-        			if (isUTurn === 1 && accumDist < threshold) {
-            			if (type === "right") {
-                		// 小さい道路（名前なし）で右折が2回続いた場合は、誤ったUターン判定を防ぐ
-                			if (next_name === "") {
-                    			isUTurn = 0;
-                			}
-            			} else {
-                			// 右折の直後に「直進(straight)」が来た場合のみ相殺する
-                			if (type === "straight" && name !== "") {
-                    			accumCross--;
-                    			isCrossMinusDone = true; /*マイナスしたことを記録する*/
-                			}
-                		isUTurn = 0; 
-            			}
-        			}
-
-					
-        			/* 中央分離帯の交差点マイナス処理 */
-        			// 条件追加：上でまだマイナスされていない時(!isCrossMinusDone)だけ実行する
-        			if (distFromPrevCross < threshold && !isCrossMinusDone) {
-            			if (crossingRoad !== "" && prev_crossingRoad !== "" && isSameCrossing(crossingRoad, prev_crossingRoad) && type !=="right") {
-                			accumCross--;
-            			}
-					}
-					/*普通の道路から中央分離帯のある道路で右折したとき*/
-					if(distFromPrevCross<threshold && type==="right" && isUTurn===0){
-						if(prev_crossingRoad!== "" && crossingRoad !== ""){
-							accumCross--;
-						}
-					}
-
-<<<<<<< HEAD
-=======
-					// 直前の交差点の横断道路名を覚える (次の交差点の判定で prev_crossingRoad として使う)
-					if (crossingRoad !== "") prevCrossingRoad = crossingRoad;
-
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330
-
-					if (type === "straight") {
-						distFromPrevCross=0;
-						accumCross++;
-					}else if(type==="right"){
-						if(isUTurn===0){/*1回目の右折は通常と同じ判定*/
-							if (Math.round(accumDist) > 0) {
-						 		aggregated.push({
-									type: "straight",
-									distance: Math.round(accumDist),
-									cross: accumCross,
-									name: name,
-									nextname: next_name,
-								});
-
-								if(informationGraph.distance[i+1]<threshold && (informationGraph.type[i+2]==="straight" || informationGraph.type[i+2]==="segments")){
-								aggregated.push({
-									type: type,
-									distance: 0,
-									cross: accumCross + 1,
-									name: name,
-									nextname: informationGraph.tags[i + 3]?.name ?? "",/*中央分離帯がある可能性を考慮*/
-								});
-								}else {
-								aggregated.push({
-									type: type,
-									distance: 0,
-									cross: accumCross + 1,
-									name: name,
-									nextname: informationGraph.tags[i + 1]?.name ?? "",
-								});
-								}
-								
-							} else if (Math.round(accumDist) === 0) {//0mだったとき
-								aggregated.push({ 
-								type: type,
-								distance: 0,
-								cross: accumCross+1,
-								name: name,
-								nextname: next_name,
-								});				
-							}
-							accumDist = 0;
-							accumCross = 0;
-							distFromPrevCross=0;
-							isUTurn++;
-							prev_name=informationGraph.tags[i - 1]?.name ?? "";
-						}else if(isUTurn===1){
-							/*同じ名前の交差点で2回右折かつ距離が短い場合はUターンと判定*/
-							if(prev_name===next_name&&accumDist<threshold){
-								/*前に入れた右折を削除*/
-								const targetItem = aggregated[aggregated.length - 1];
-								const uturn_crossCount: number = targetItem.cross;
-								aggregated.pop();
-								/*Uターンとして追加*/
-								aggregated.push({
-									type: "uturn",
-									distance: 0,
-									cross: uturn_crossCount,
-									nextname: next_name,
-								});
-								
-							}else{
-								/*Uターンではない場合は通常の右折として追加*/
-								if (Math.round(accumDist) > 0) {
-							 		aggregated.push({
-										type: "straight",
-										distance: Math.round(accumDist),
-										cross: accumCross,
-										name: name,
-										nextname: next_name,
-									});
-									aggregated.push({
-										type: type,
-										distance: 0,
-										cross: accumCross + 1,
-										name: name,
-										nextname: next_name,
-									});
-								} else if (Math.round(accumDist) === 0) {//0mだったとき
-									aggregated.push({ 
-									type: type,
-									distance: 0,
-									cross: accumCross+1,
-									name: name,
-									nextname: next_name,
-									});
-								} 
-							}
-							accumDist = 0;
-							accumCross = 0;
-							isUTurn=0;
-							distFromPrevCross=0;
-						}
-						
-					}else if (type === "left"|| type === "uturn") {
-						// transientSplit が長さ0のエッジを拒否するため、現実の道路網データではここに到達しない。
-						// 万が一到達した場合は意図的に無視する（UIに距離0の案内を出さないため）。
-						if (Math.round(accumDist) > 0) {
-					 		aggregated.push({
-								type: "straight",
-								distance: Math.round(accumDist),
-								cross: accumCross,
-								name: name,
-								nextname: next_name,
-							});
-
-							aggregated.push({
-								type: type,
-								distance: 0,
-								cross: accumCross + 1,
-								name: name,
-								nextname: next_name,
-							});
-						} else if (Math.round(accumDist) === 0) {//0mだったとき
-							aggregated.push({ 
-								type: type,
-								distance: 0,
-								cross: accumCross+1,
-								name: name,
-								nextname: next_name,
-							});
-							
-						}
-						accumDist = 0;
-						accumCross = 0;
-						isUTurn=0;
-						distFromPrevCross = 0;
-					}else if (i === informationGraph.type.length - 1) {
-						if (accumDist > 0 || accumCross > 0) {
-							aggregated.push({
-								type: "finish",
-								distance: Math.round(accumDist),
-								cross: accumCross,
-								name: name,
-								nextname: next_name,
-							});
-						}
-					}
-					
-				}
-				return aggregated;
-				})()}
-
-			<!-- まとめたステップをループして表示 -->
-			{#each steps as step}
-				<div class="route-row">
-					<img 
-						src={
-							step.type === "right" ? turnrightLogo :
-							step.type === "left" ? turnleftLogo : 
-							step.type === "uturn" ? uturnLogo : straightLogo
-						} 
-						alt={step.type} 
-					/>
-
-					<div class="route-info">
-						<div class="text-title">
-							{#if step.type === "straight"}
-								{step.distance}m道なり
-							{:else if step.type === "finish"}
-								{step.distance}m道なり
-							{:else if step.type === "right"}
-								{step.cross}個目の交差点を右折
-							{:else if step.type === "left"}
-								{step.cross}個目の交差点を左折
-							{:else if step.type === "uturn"}
-								{step.cross}個目の交差点をUターン
-							{/if}
-						</div>
-
-
-						<!--後で道路名を表示させるかも-->
-						<div class="text-sub">
-							{#if step.type === "straight"}
-								{step.name}
-							{:else if step.type === "finish"}
-								{step.name}
-							{/if}
-
-							{#if (step.type === "right" || step.type === "left") && step.nextname !== ""}
-           							{step.nextname}へ
-							
-							
-
-							{/if}
-						</div>
+					<div style="position: absolute; left: 50px; top: 542px;">
+						<button
+							type="button"
+							class="slider-toggle"
+							onclick={() => (showSliders = !showSliders)}
+						>
+							{showSliders ? "▲ スコア調整を閉じる" : "▼ スコアを調整する"}
+						</button>
 					</div>
-				</div>
-			{/each}
-		{/if}
+					{#if widthCoverage && widthCoverage.ratio !== null}
+						<span
+							class="summary-note"
+							style="position: absolute; white-space: nowrap; right: 16px; top: 547px;"
+							title="経路の {widthCoverage.total} 区間のうち {widthCoverage.known} 区間で、国土地理院の幅員データが対応付いています。割合が低いほど、道幅による判定が効く区間が少なくなります。"
+						>
+							幅員データ: 経路の {Math.round(widthCoverage.ratio * 100)}%
+						</span>
+					{/if}
 
-		<!-- 終点 -->
-		<div class="route-row">
-			<img src={finishpointLogo} alt="終点" />
-			<div class="route-info">
-				<div class="text-title">終点</div>
-				<div class="text-sub">{ctx.state.end.query}</div>
-			</div>
-		</div>
-	</div>
-	{/if}
-			{/if}
-						{#if ctx.state.appState === "menu-detail" || showSliders}
-			<div class="slider-group" class:slider-popover={ctx.state.appState === "menu-result"}>
-				{@render scoreSliders()}
-			</div>
-			{/if}
+					{#if informationGraph && informationGraph.type && informationGraph.type.length > 0}
+						<div class="route-scroll-container">
+							<div class="text-title">経路案内</div>
+
+							<!-- 開始地点 -->
+							<div class="route-row">
+								<img src={startpointLogo} alt="" />
+								<div class="route-info">
+									<div class="text-title">始点</div>
+									<div class="text-sub">{ctx.state.begin.query}</div>
+								</div>
+							</div>
+
+							{#if informationGraph && informationGraph.type.length > 0}
+								<!-- 累積用の変数とステップ分割ロジック -->
+								{@const steps = (() => {
+									/*交差点数のカウントは，前回曲がった交差点から何個目の交差点かを示している。*/
+									const aggregated = [];
+									let accumDist = 0;
+									let accumCross = 0;
+									let isUTurn = 0; /*Uターン判定用*/
+									let prev_name = "";
+									let distFromPrevCross = 999;
+									/* 直前の交差点の横断道路名。配列の添字 (i-2) に依存しないよう変数で持つ */
+									let prevCrossingRoad = "";
+
+									for (let i = 0; i < informationGraph.type.length; i++) {
+										const type = informationGraph.type[i];
+										const distance = informationGraph.distance[i];
+										const name = informationGraph.tags[i - 1]?.name ?? "";
+										const next_name = informationGraph.tags[i + 1]?.name ?? "";
+										const crossingRoad =
+											informationGraph.crossingRoadNames[i] ?? "";
+										const prev_crossingRoad = prevCrossingRoad;
+										const threshold = 21;
+										let isCrossMinusDone = false;
+
+										accumDist += distance;
+										distFromPrevCross += distance;
+
+										//走行距離(accumDist)がしきい値以上になったら、Uターン待ちを解除
+										if (isUTurn === 1 && accumDist > threshold) {
+											accumCross = 0;
+											isUTurn = 0;
+										}
+
+										if (type === "start" || type === "segments") {
+											continue;
+										}
+
+										/* Uターンキャンセル・中央分離帯右折の補正処理 */
+										if (isUTurn === 1 && accumDist < threshold) {
+											if (type === "right") {
+												// 小さい道路（名前なし）で右折が2回続いた場合は、誤ったUターン判定を防ぐ
+												if (next_name === "") {
+													isUTurn = 0;
+												}
+											} else {
+												// 右折の直後に「直進(straight)」が来た場合のみ相殺する
+												if (type === "straight" && name !== "") {
+													accumCross--;
+													isCrossMinusDone = true; /*マイナスしたことを記録する*/
+												}
+												isUTurn = 0;
+											}
+										}
+
+										/* 中央分離帯の交差点マイナス処理 */
+										// 条件追加：上でまだマイナスされていない時(!isCrossMinusDone)だけ実行する
+										if (distFromPrevCross < threshold && !isCrossMinusDone) {
+											if (
+												crossingRoad !== "" &&
+												prev_crossingRoad !== "" &&
+												isSameCrossing(crossingRoad, prev_crossingRoad) &&
+												type !== "right"
+											) {
+												accumCross--;
+											}
+										}
+										/*普通の道路から中央分離帯のある道路で右折したとき*/
+										if (
+											distFromPrevCross < threshold &&
+											type === "right" &&
+											isUTurn === 0
+										) {
+											if (prev_crossingRoad !== "" && crossingRoad !== "") {
+												accumCross--;
+											}
+										}
+
+										// 直前の交差点の横断道路名を覚える (次の交差点の判定で prev_crossingRoad として使う)
+										if (crossingRoad !== "") prevCrossingRoad = crossingRoad;
+
+										if (type === "straight") {
+											distFromPrevCross = 0;
+											accumCross++;
+										} else if (type === "right") {
+											if (isUTurn === 0) {
+												/*1回目の右折は通常と同じ判定*/
+												if (Math.round(accumDist) > 0) {
+													aggregated.push({
+														type: "straight",
+														distance: Math.round(accumDist),
+														cross: accumCross,
+														name: name,
+														nextname: next_name,
+													});
+
+													if (
+														informationGraph.distance[i + 1] < threshold &&
+														(informationGraph.type[i + 2] === "straight" ||
+															informationGraph.type[i + 2] === "segments")
+													) {
+														aggregated.push({
+															type: type,
+															distance: 0,
+															cross: accumCross + 1,
+															name: name,
+															nextname:
+																informationGraph.tags[i + 3]?.name ??
+																"" /*中央分離帯がある可能性を考慮*/,
+														});
+													} else {
+														aggregated.push({
+															type: type,
+															distance: 0,
+															cross: accumCross + 1,
+															name: name,
+															nextname:
+																informationGraph.tags[i + 1]?.name ?? "",
+														});
+													}
+												} else if (Math.round(accumDist) === 0) {
+													//0mだったとき
+													aggregated.push({
+														type: type,
+														distance: 0,
+														cross: accumCross + 1,
+														name: name,
+														nextname: next_name,
+													});
+												}
+												accumDist = 0;
+												accumCross = 0;
+												distFromPrevCross = 0;
+												isUTurn++;
+												prev_name = informationGraph.tags[i - 1]?.name ?? "";
+											} else if (isUTurn === 1) {
+												/*同じ名前の交差点で2回右折かつ距離が短い場合はUターンと判定*/
+												if (prev_name === next_name && accumDist < threshold) {
+													/*前に入れた右折を削除*/
+													const targetItem = aggregated[aggregated.length - 1];
+													const uturn_crossCount: number = targetItem.cross;
+													aggregated.pop();
+													/*Uターンとして追加*/
+													aggregated.push({
+														type: "uturn",
+														distance: 0,
+														cross: uturn_crossCount,
+														nextname: next_name,
+													});
+												} else {
+													/*Uターンではない場合は通常の右折として追加*/
+													if (Math.round(accumDist) > 0) {
+														aggregated.push({
+															type: "straight",
+															distance: Math.round(accumDist),
+															cross: accumCross,
+															name: name,
+															nextname: next_name,
+														});
+														aggregated.push({
+															type: type,
+															distance: 0,
+															cross: accumCross + 1,
+															name: name,
+															nextname: next_name,
+														});
+													} else if (Math.round(accumDist) === 0) {
+														//0mだったとき
+														aggregated.push({
+															type: type,
+															distance: 0,
+															cross: accumCross + 1,
+															name: name,
+															nextname: next_name,
+														});
+													}
+												}
+												accumDist = 0;
+												accumCross = 0;
+												isUTurn = 0;
+												distFromPrevCross = 0;
+											}
+										} else if (type === "left" || type === "uturn") {
+											// transientSplit が長さ0のエッジを拒否するため、現実の道路網データではここに到達しない。
+											// 万が一到達した場合は意図的に無視する（UIに距離0の案内を出さないため）。
+											if (Math.round(accumDist) > 0) {
+												aggregated.push({
+													type: "straight",
+													distance: Math.round(accumDist),
+													cross: accumCross,
+													name: name,
+													nextname: next_name,
+												});
+
+												aggregated.push({
+													type: type,
+													distance: 0,
+													cross: accumCross + 1,
+													name: name,
+													nextname: next_name,
+												});
+											} else if (Math.round(accumDist) === 0) {
+												//0mだったとき
+												aggregated.push({
+													type: type,
+													distance: 0,
+													cross: accumCross + 1,
+													name: name,
+													nextname: next_name,
+												});
+											}
+											accumDist = 0;
+											accumCross = 0;
+											isUTurn = 0;
+											distFromPrevCross = 0;
+										} else if (i === informationGraph.type.length - 1) {
+											if (accumDist > 0 || accumCross > 0) {
+												aggregated.push({
+													type: "finish",
+													distance: Math.round(accumDist),
+													cross: accumCross,
+													name: name,
+													nextname: next_name,
+												});
+											}
+										}
+									}
+									return aggregated;
+								})()}
+
+								<!-- まとめたステップをループして表示 -->
+								{#each steps as step}
+									<div class="route-row">
+										<img
+											src={step.type === "right"
+												? turnrightLogo
+												: step.type === "left"
+													? turnleftLogo
+													: step.type === "uturn"
+														? uturnLogo
+														: straightLogo}
+											alt={step.type}
+										/>
+
+										<div class="route-info">
+											<div class="text-title">
+												{#if step.type === "straight"}
+													{step.distance}m道なり
+												{:else if step.type === "finish"}
+													{step.distance}m道なり
+												{:else if step.type === "right"}
+													{step.cross}個目の交差点を右折
+												{:else if step.type === "left"}
+													{step.cross}個目の交差点を左折
+												{:else if step.type === "uturn"}
+													{step.cross}個目の交差点をUターン
+												{/if}
+											</div>
+
+											<!--後で道路名を表示させるかも-->
+											<div class="text-sub">
+												{#if step.type === "straight"}
+													{step.name}
+												{:else if step.type === "finish"}
+													{step.name}
+												{/if}
+
+												{#if (step.type === "right" || step.type === "left") && step.nextname !== ""}
+													{step.nextname}へ
+												{/if}
+											</div>
+										</div>
+									</div>
+								{/each}
+							{/if}
+
+							<!-- 終点 -->
+							<div class="route-row">
+								<img src={finishpointLogo} alt="終点" />
+								<div class="route-info">
+									<div class="text-title">終点</div>
+									<div class="text-sub">{ctx.state.end.query}</div>
+								</div>
+							</div>
+						</div>
+					{/if}
+				{/if}
+				{#if ctx.state.appState === "menu-detail" || showSliders}
+					<div
+						class="slider-group"
+						class:slider-popover={ctx.state.appState === "menu-result"}
+					>
+						{@render scoreSliders()}
+					</div>
+				{/if}
 			{/snippet}
 		</DetailPanel>
 	</div>
@@ -913,47 +910,38 @@
 	}
 
 	/*経路探索結果のスクロール可能なコンテナ*/
-		.route-scroll-container {
+	.route-scroll-container {
 		position: absolute;
-<<<<<<< HEAD
-		top: 550px; /* 上部の出発点・終着点情報が収まる位置より下に配置 */
+		top: 580px; /* 上部の出発点・終着点情報が収まる位置より下に配置 */
 		left: 10px; /* 左側の余白を調整 */
 		width: 95%;
-		height: calc(100% - 550px); /* パネルの残り全体の高さに合わせる */
+		height: calc(100% - 580px); /* パネルの残り全体の高さに合わせる */
 		overflow-y: auto;
 		overflow-x: hidden;
-}
-=======
-        top: 580px; /* 上部の出発点・終着点情報が収まる位置より下に配置 */
-        left: 10px; /* 左側の余白を調整 */
-        width: 95%;
-        height: calc(100% - 580px); /* パネルの残り全体の高さに合わせる */
-        overflow-y: auto;
-        overflow-x: hidden;}
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330
-/* 長い住所の表示。約2行分の高さに収め、はみ出した分はホイールでスクロールして読む */
-.addr-scroll {
-	position: absolute;
-	left: 32px;
-	width: 340px;
-	font-size: 14px;
-	line-height: 1.4;
-	max-height: 2.8em;          /* 2行分。超えたらスクロールになる */
-	overflow-y: auto;
-	overflow-wrap: anywhere;    /* 区切りのない長い文字列も折り返す */
-	overscroll-behavior: contain; /* 端まで行っても、外側の画面にスクロールが伝わらない */
-	scrollbar-width: thin;
-}
+	}
+	/* 長い住所の表示。約2行分の高さに収め、はみ出した分はホイールでスクロールして読む */
+	.addr-scroll {
+		position: absolute;
+		left: 32px;
+		width: 340px;
+		font-size: 14px;
+		line-height: 1.4;
+		max-height: 2.8em; /* 2行分。超えたらスクロールになる */
+		overflow-y: auto;
+		overflow-wrap: anywhere; /* 区切りのない長い文字列も折り返す */
+		overscroll-behavior: contain; /* 端まで行っても、外側の画面にスクロールが伝わらない */
+		scrollbar-width: thin;
+	}
 
-.route-scroll-container::-webkit-scrollbar {
-	width: 6px;
-}
-.route-scroll-container::-webkit-scrollbar-thumb {
-	background: rgba(0, 0, 0, 0.2);
-	border-radius: 3px;
-}
+	.route-scroll-container::-webkit-scrollbar {
+		width: 6px;
+	}
+	.route-scroll-container::-webkit-scrollbar-thumb {
+		background: rgba(0, 0, 0, 0.2);
+		border-radius: 3px;
+	}
 
-.route-row {
+	.route-row {
 		display: flex;
 		align-items: center;
 		gap: 16px;
@@ -979,18 +967,17 @@
 		color: var(--wn-spinner-gray);
 	}
 
-
 	/* スライダーグループのスタイル */
 	.slider-group {
 		display: flex;
 		flex-direction: column; /* 縦向きに並べる */
-		gap: 15px;              /* スライダー同士の隙間をあける */
+		gap: 15px; /* スライダー同士の隙間をあける */
 		padding: 15px;
 		background: white;
 		border-radius: 8px;
 		position: absolute;
 		top: 400px; /* 画面の下から30pxの位置に配置 */
-		left: 50px;   /* 画面の左から50pxの位置に配置 */
+		left: 50px; /* 画面の左から50pxの位置に配置 */
 		z-index: 1000; /* 地図などの手前に表示させる */
 	}
 	.slider-item {
@@ -1003,8 +990,10 @@
 		width: 250px;
 	}
 	.slider-popover {
-		top: 575px;                      /* 開閉ボタン (542px) のすぐ下 */
-		max-height: calc(100% - 590px);  /* 低い画面では、はみ出さずスクロールにする */
+		top: 575px; /* 開閉ボタン (542px) のすぐ下 */
+		max-height: calc(
+			100% - 590px
+		); /* 低い画面では、はみ出さずスクロールにする */
 		overflow-y: auto;
 		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 	}
@@ -1021,5 +1010,4 @@
 		cursor: pointer;
 		font-size: 12px;
 	}
-
 </style>

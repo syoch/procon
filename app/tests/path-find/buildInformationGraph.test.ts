@@ -106,23 +106,23 @@ function shortestPathEdges(g: App.SearchGraph, begin: App.NodeId, end: App.NodeI
 
 /** 道路網と始点・終点から、案内情報 (buildInformationGraph) を作る */
 function guidance(ways: Pt[][], begin: Pt, end: Pt, wayTags?: Record<string, string>[]) {
-// wayTags を makeOsmGraph に渡す (makeOsmGraph 側も修正が必要)
-    const cc = CrossConvert(makeOsmGraph(ways, wayTags)); 
-    
-    if (cc instanceof Error) throw cc;
-    const g = fold2DegreeEdges(cc);
-    if (g instanceof Error) throw g;
+	// wayTags を makeOsmGraph に渡す (makeOsmGraph 側も修正が必要)
+	const cc = CrossConvert(makeOsmGraph(ways, wayTags));
 
-    const beginNode = transientSplit(g, toCoord(begin));
-    const endNode = transientSplit(g, toCoord(end));
-    const edgeIds = shortestPathEdges(g, beginNode, endNode);
+	if (cc instanceof Error) throw cc;
+	const g = fold2DegreeEdges(cc);
+	if (g instanceof Error) throw g;
 
-    for (const id of edgeIds) {
-        if (g.edges[id].type === "MapVCrossEdge") continue;
-        g.edges[id] = { ...g.edges[id], type: "ComputedEdge", view_score: 1, width_score: 1, mix_score: 1 } as App.ComputedEdge;
-    }
+	const beginNode = transientSplit(g, toCoord(begin));
+	const endNode = transientSplit(g, toCoord(end));
+	const edgeIds = shortestPathEdges(g, beginNode, endNode);
 
-    return { g, beginNode, edgeIds, info: buildInformationGraph(g, edgeIds, beginNode) };
+	for (const id of edgeIds) {
+		if (g.edges[id].type === "MapVCrossEdge") continue;
+		g.edges[id] = { ...g.edges[id], type: "ComputedEdge", view_score: 1, width_score: 1, mix_score: 1 } as App.ComputedEdge;
+	}
+
+	return { g, beginNode, edgeIds, info: buildInformationGraph(g, edgeIds, beginNode) };
 };
 
 /** 案内の種別のうち、交差点での判定（直進・右折・左折・Uターン）だけを取り出す */
@@ -347,34 +347,28 @@ test("出る道が引き返す向き (約 179°) で始まるなら、先で別�
 });
 
 test("実パイプラインを通して、直進時に交差道路名(crossingRoadNames)が取得できること", () => {
-    // 1. [0, 0] で交差するシンプルな十字路の座標データ
-    const ways: Pt[][] = [
-        [[0, -1], [0, 0], [0, 1]], // [0] 南北の道（本通り）
-        [[-1, 0], [0, 0], [1, 0]]  // [1] 東西の道（クロス通り）
-    ];
+	// 1. [0, 0] で交差するシンプルな十字路の座標データ
+	const ways: Pt[][] = [
+		[[0, -1], [0, 0], [0, 1]], // [0] 南北の道（本通り）
+		[[-1, 0], [0, 0], [1, 0]]  // [1] 東西の道（クロス通り）
+	];
 
-    // 2. 4つ目の引数として渡す wayTags（道路名）
-    const wayTags = [
-        { name: '本通り' },     // ways[0] の道に付与
-        { name: 'クロス通り' }   // ways[1] の道に付与
-    ];
+	// 2. 4つ目の引数として渡す wayTags（道路名）
+	const wayTags = [
+		{ name: '本通り' },     // ways[0] の道に付与
+		{ name: 'クロス通り' }   // ways[1] の道に付与
+	];
 
-    // 3. 南 [0, -0.5] から 北 [0, 0.5] へ直進するルートで guidance を実行
-    const { info } = guidance(ways, [0, -0.5], [0, 0.5], wayTags);
+	// 3. 南 [0, -0.5] から 北 [0, 0.5] へ直進するルートで guidance を実行
+	const { info } = guidance(ways, [0, -0.5], [0, 0.5], wayTags);
 
-<<<<<<< HEAD
-    // 4. 検証: info の中に「クロス通り」という文字が抽出されているか確認
-    const stringifiedInfo = JSON.stringify(info);
-    expect(stringifiedInfo).toContain('クロス通り');
-=======
-    // 4. 検証: 交差道路名が正しい添字 (交差点の位置) に入っていること
-    //    部分一致では、誤った添字に入っても通ってしまうため添字まで見る
-    const named = info.crossingRoadNames
-        .map((name, index) => ({ name, index }))
-        .filter((entry) => entry.name !== null && entry.name !== "");
-    expect(named.length).toBe(1);
-    expect(named[0].name).toBe('クロス通り');
-    // 交差点 (turn) の位置に入る。segments の位置ではない
-    expect(info.type[named[0].index]).not.toBe("segments");
->>>>>>> 1bc1565dd005c119a8746fcb46734f5077eb9330
+	// 4. 検証: 交差道路名が正しい添字 (交差点の位置) に入っていること
+	//    部分一致では、誤った添字に入っても通ってしまうため添字まで見る
+	const named = info.crossingRoadNames
+		.map((name, index) => ({ name, index }))
+		.filter((entry) => entry.name !== null && entry.name !== "");
+	expect(named.length).toBe(1);
+	expect(named[0].name).toBe('クロス通り');
+	// 交差点 (turn) の位置に入る。segments の位置ではない
+	expect(info.type[named[0].index]).not.toBe("segments");
 });
