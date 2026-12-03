@@ -460,13 +460,17 @@ export async function doPathFind(
     // 幅員の補完は、タイルが増えるとより近い区間が見つかって幅が変わりうる。
     // そのため共有する場合もパスごとに OSM の値へ戻してから補完し直す (searchWithWidths)。
     // 大型トラックは removeNarrowEdges を交差点変換より先に掛ける必要があるため、ループの中で作り直す。
-    const graph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
-    const converted = reqCtx.measure("crossConvert", () => CrossConvert(graph));
-    if (converted instanceof Error) {
-        throw converted;
+    let osmGraph: App.OSMGraph | undefined;
+    let crossGraph: App.CrossConvertedGraph | undefined;
+    if (profile?.minRoadWidth === undefined) {
+        const graph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
+        const converted = reqCtx.measure("crossConvert", () => CrossConvert(graph));
+        if (converted instanceof Error) {
+            throw converted;
+        }
+        osmGraph = graph;
+        crossGraph = converted;
     }
-    let osmGraph = graph;
-    let crossGraph = converted;
 
     // 国土地理院の幅員は、探索範囲全体ではなく経路の周りのタイルだけ使う (長い経路でタイル数の上限を超えないようにするため)。
     // 1. 始点・終点の周りのタイルで探索する
@@ -566,7 +570,7 @@ type SearchContext = {
      * 幅員で道を除去するモード (大型トラック) はループの中で作り直すため undefined になる。
      * 幅員の補完をやり直すときの OSM の値の出どころでもある (パス間で共有しても壊さない)。
      */
-    osmGraph: App.OSMGraph;
+    osmGraph: App.OSMGraph | undefined;
     /**
      * 交差点変換済みのグラフ。
      * 幅員で道を除去するモード (大型トラック) はループの中で作るため undefined になる。
@@ -593,6 +597,7 @@ function searchWithWidths(
     obstacles: PlateauObstacleMap | null = null,
 ): PathFindResult {
     let crossGraph: App.CrossConvertedGraph;
+    let viewOsmGraph: App.OSMGraph;
     if (sharedCrossGraph && osmGraph) {
         // 前のパスで補完した幅員を OSM の値に戻す (幅員で道は除去しないので、トポロジは変わらない)
         for (const edge of Object.values(sharedCrossGraph.edges)) {
@@ -604,6 +609,7 @@ function searchWithWidths(
         // 現在のタイル集合で幅員を補完し直す (単調に埋めるのではなく、毎回この時点の最良の対応を採る)
         reqCtx.measure("gsiWidths", () => applyGsiWidths(sharedCrossGraph, new GsiRoadIndex(gsiSegments)));
         crossGraph = sharedCrossGraph;
+        viewOsmGraph = osmGraph;
     } else {
         // 大型トラックは幅員で道を除去するので、幅員を入れてから交差点変換する (毎パス作り直す)
         const graph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
@@ -619,19 +625,16 @@ function searchWithWidths(
             throw converted;
         }
         crossGraph = converted;
+        viewOsmGraph = graph;
     }
 
-    const ccGraph = reqCtx.measure("crossConvert", () => CrossConvert(osmGraph));
-    if (ccGraph instanceof Error) {
-        throw ccGraph;
-    }
     // 交差点の見通しを視界スコアに掛ける (建物の有無が分からない交差点はそのまま)
     if (obstacles && obstacles.coveredMeshes.size > 0) {
-        const visibility = reqCtx.measure("intersectionView", () => computeIntersectionVisibility(osmGraph, new ObstacleIndex(obstacles)));
-        const applied = reqCtx.measure("applyView", () => applyIntersectionVisibility(ccGraph, visibility));
+        const visibility = reqCtx.measure("intersectionView", () => computeIntersectionVisibility(viewOsmGraph, new ObstacleIndex(obstacles)));
+        const applied = reqCtx.measure("applyView", () => applyIntersectionVisibility(crossGraph, visibility));
         reqCtx.log(`plateau-view height=${obstacles.heightM} obstacles=${obstacles.obstacles.length} meshes=${obstacles.coveredMeshes.size} approaches=${visibility.size} crossEdges=${applied}`);
     }
-    const mapData = reqCtx.measure("fold2deg", () => fold2DegreeEdges(ccGraph));
+    const mapData = reqCtx.measure("fold2deg", () => fold2DegreeEdges(crossGraph));
     if (mapData instanceof Error) {
         throw mapData;
     }
