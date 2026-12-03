@@ -18,12 +18,25 @@ vi.mock("../../src/lib/gsi", async (importOriginal) => ({
 }));
 vi.mock("../../src/lib/gsi/fs-cache-manager", () => ({ gsiCacheManager: {} }));
 vi.mock("../../src/lib/gsi/gsi-fetcher", () => ({ fetchGsiRoadTile: vi.fn() }));
+// PLATEAU の建物も取得だけを差し替える (既定は建物なし・整備範囲外)。requestedMeshes に要求されたメッシュと高さを記録する
+let plateauObstacles: PlateauObstacleMap = { heightM: 1.2, obstacles: [], coveredMeshes: new Set() };
+let requestedMeshes: { meshes: string[]; heightM?: number }[] = [];
+vi.mock("../../src/lib/plateau", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/plateau")>()),
+  requirePlateauObstacles: vi.fn(async (meshes: string[], _cache: unknown, _fetch: unknown, options: { heightM?: number }) => {
+    requestedMeshes.push({ meshes, heightM: options?.heightM });
+    return plateauObstacles;
+  }),
+}));
+vi.mock("../../src/lib/plateau/fs-cache-manager", () => ({ plateauCacheManager: {} }));
+vi.mock("../../src/lib/plateau/plateau-fetcher", () => ({ fetchPlateauMesh: vi.fn(), isPlateauEnabled: () => true }));
 
 import { doPathFind, MAX_SNAP_DISTANCE_M } from "../../src/routes/api/path-find/pathFind";
 import { getBoundaryBox } from "../../src/lib/osm/path-boundary";
 import { tilesAlongPath, tilesForBoundary } from "../../src/lib/gsi";
 import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import type { GsiRoadSegment } from "../../src/lib/gsi/parse";
+import { coordinateToMesh, VIEW_HEIGHT_M, type PlateauObstacleMap } from "../../src/lib/plateau";
 import { RequestContext } from "$lib/tracing/requestContext";
 
 const CELL = 0.015625;
@@ -228,6 +241,32 @@ describe("doPathFind: 国土地理院のタイルは経路の周りだけ使う"
   });
 });
 
+describe("doPathFind: PLATEAU のメッシュは経路が通るものだけ使う", () => {
+  // 東西にまっすぐ約 5.5km の道 (3 次メッシュの経度方向は 0.0125°)
+  const longRoad = (): App.OSMData => ({
+    elements: [
+      { type: "way", id: 1, nodes: [1, 2, 3, 4, 5, 6], tags: { highway: "residential" } },
+      ...[0, 0.01, 0.02, 0.03, 0.04, 0.05].map((lng, i) => node(i + 1, 37.45, 138.8 + lng)),
+    ],
+  });
+  const begin = { lat: 37.45, lng: 138.8 }, end = { lat: 37.45, lng: 138.85 };
+
+  test("1 回目は始点・終点のメッシュ、2 回目は経路のメッシュを VIEW_HEIGHT_M の高さで要求する", async () => {
+    mapData = longRoad();
+    gsiSegments = [];
+    requestedMeshes = [];
+    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, car, [], "car");
+    expect(res.found).toBe(true);
+    expect(requestedMeshes.length).toBeGreaterThanOrEqual(2);
+    expect(requestedMeshes[0].heightM).toBe(VIEW_HEIGHT_M);
+
+    const middle = coordinateToMesh(37.45, 138.825);
+    expect(requestedMeshes[0].meshes).toEqual(expect.arrayContaining([coordinateToMesh(begin.lat, begin.lng), coordinateToMesh(end.lat, end.lng)]));
+    expect(requestedMeshes[0].meshes).not.toContain(middle);
+    expect(requestedMeshes[1].meshes).toContain(middle);
+  });
+});
+
 describe("doPathFind: 所要時間", () => {
   // 東西にまっすぐ約 1.1km の住宅地の道 (幅不明 = 中央線なし = 30 km/h)
   const road = (): App.OSMData => ({
@@ -255,7 +294,6 @@ describe("doPathFind: 所要時間", () => {
     expect(res.found && res.totalTime).toBeNull();
   });
 });
-
 import { getCrossingRoadName } from "../../src/routes/api/path-find/pathFind";
 describe('getCrossingRoadName', () => {
 
