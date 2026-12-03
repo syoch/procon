@@ -473,9 +473,9 @@
 							<span class="summary-note">(信号・渋滞を除く)</span>
 						</span>
 					{/if}
-					<div class="divider" style="top: 452px;"></div>
+					<div class="divider" style="top: 420px;"></div>
 					<div
-						style="position: absolute; top: 462px; display: flex;"
+						style="position: absolute; top: 452px; display: flex;"
 						transition:fade={{ duration: 140 }}
 					>
 						<div style="flex: 0 0 44px;"></div>
