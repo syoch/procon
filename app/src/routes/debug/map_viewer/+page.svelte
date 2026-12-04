@@ -3,7 +3,7 @@
     debugMapCCMap,
     debugMapOSMMap,
     debugMapSearchMap,
-  } from "$lib/mocks/debug_map";
+  } from "$lib/osm/debug_map";
   import DebugMapViewer from "$lib/ui/debug_map_viewer.svelte";
   import DebugGraphViewer from "$lib/ui/debug_graph_viewer.svelte";
   import Button from "@smui/button";
@@ -43,15 +43,17 @@
   <Button onclick={() => loadMap(debugMapCCMap)}>Cross Converted Map</Button>
   <Button onclick={() => loadMap(debugMapSearchMap)}>Search Map</Button>
   <input bind:value={customMapData} placeholder="マップ文字列" />
-  <Button onclick={() => loadMapFromJSON(customMapData)}
-    >マップ文字列読み込み</Button
-  >
+  <Button onclick={() => loadMapFromJSON(customMapData)}>
+    マップ文字列読み込み
+  </Button>
   <Button onclick={() => mapViewer?.clearMap()}>マップクリア</Button>
   <Button
     onclick={() => {
       activeTab = activeTab === "map" ? "graph" : "map";
-    }}>toggle tab</Button
+    }}
   >
+    toggle tab
+  </Button>
 </div>
 
 <style>

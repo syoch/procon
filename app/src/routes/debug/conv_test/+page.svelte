@@ -1,7 +1,11 @@
 <script lang="ts">
     import { CrossConvert } from "$lib/cross_transform";
     import { fold2DegreeEdges } from "$lib/fold2degree";
-    import { debugMapCCMap, debugMapOSMMap, debugMapSearchMap } from "$lib/mocks/debug_map";
+    import {
+        debugMapCCMap,
+        debugMapOSMMap,
+        debugMapSearchMap,
+    } from "$lib/osm/debug_map";
     import DebugGraphViewer from "$lib/ui/debug_graph_viewer.svelte";
     import Button from "@smui/button";
     let map: App.GenericMap = $state(debugMapOSMMap);
@@ -25,12 +29,15 @@
     <Button onclick={() => loadMap(debugMapOSMMap)}>OSM Map</Button>
     <Button onclick={() => loadMap(debugMapCCMap)}>Cross Converted Map</Button>
     <Button onclick={() => loadMap(debugMapSearchMap)}>Search Map</Button>
+    <Button onclick={() => loadMap(CrossConvert(map as App.OSMGraph))}>
+        Cross Convert
+    </Button>
     <Button
-        onclick={() => loadMap(CrossConvert(map as App.OSMGraph))}>Cross Convert</Button
+        onclick={() =>
+            loadMap(fold2DegreeEdges(map as App.CrossConvertedGraph))}
     >
-    <Button
-        onclick={() => loadMap(fold2DegreeEdges(map as App.CrossConvertedGraph))}>fold2deg</Button
-    >
+        fold2deg
+    </Button>
 </div>
 
 <div id="info">info</div>
