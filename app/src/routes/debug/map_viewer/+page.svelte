@@ -4,8 +4,8 @@
     debugMapOSMMap,
     debugMapSearchMap,
   } from "$lib/osm/debug_map";
-  import DebugMapViewer from "$lib/ui/debug_map_viewer.svelte";
-  import DebugGraphViewer from "$lib/ui/debug_graph_viewer.svelte";
+  import DebugMapViewer from "$lib/components/DebugMapViewer.svelte";
+  import DebugGraphViewer from "$lib/components/DebugGraphViewer.svelte";
   import Button from "@smui/button";
 
   let mapData: App.GenericMap = $state(debugMapSearchMap);
