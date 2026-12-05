@@ -1,3 +1,4 @@
+import type { CacheManager } from "$lib/utils/fsCacheManager";
 import { type Boundary } from "./boundary";
 
 export type OSMFetcher = (boundaries: Boundary[]) => Promise<App.OSMData>;
@@ -8,8 +9,4 @@ export type OSMFetcher = (boundaries: Boundary[]) => Promise<App.OSMData>;
  */
 export type OverpassEndpointFetcher = (endpoint: string, boundaries: Boundary[]) => Promise<App.OSMData>;
 
-export type OSMCacheManager = {
-  saveCache: (bound: Boundary, map: App.OSMData) => Promise<void>;
-  readCache: (bound: Boundary) => Promise<App.OSMData | null>;
-};
-
+export type OSMCacheManager = CacheManager<Boundary, App.OSMData>;

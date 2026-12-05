@@ -1,11 +1,10 @@
 import { join } from "path";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "fs/promises";
+import { readdir, rm, stat } from "fs/promises";
 import type { Boundary } from "./boundary";
-import { existsSync } from "fs";
 import { env } from "$env/dynamic/private";
-import type { OSMCacheManager } from "./types";
 import type { CachedCell } from "./expired-cache";
 import { isOSMData } from "./osm-data";
+import { FSCacheManager } from "$lib/utils/fsCacheManager";
 
 function getCacheDir(): string {
     const cacheDir = env.OSM_CACHE_DIR;
@@ -44,75 +43,6 @@ function decodeFilename(fileName: string): Boundary | null {
 /** `-tmp.` の後に数字 2 組を見ることで `my-important-tmp.backup.json` などは消さない */
 const TEMP_FILE_RE = /-tmp\.\d+\.\d+\.json$/;
 
-let saveSeq = 0;
-
-/** Windows は同じセルへの並行 rename で一時的に EPERM を返す。待機して再試行する */
-const RENAME_EPERM_MAX_RETRY = 5;
-const RENAME_EPERM_BASE_DELAY_MS = 10;
-
-function isEPERM(e: unknown): boolean {
-    return (e as { code?: string }).code === "EPERM";
-}
-
-async function renameWithRetry(from: string, to: string): Promise<void> {
-    for (let attempt = 0; ; attempt++) {
-        try {
-            await rename(from, to);
-            return;
-        } catch (e) {
-            if (attempt >= RENAME_EPERM_MAX_RETRY || isEPERM(e) === false) {
-                throw e;
-            }
-            await new Promise((resolve) => setTimeout(resolve, RENAME_EPERM_BASE_DELAY_MS * 2 ** attempt));
-        }
-    }
-}
-
-async function saveCache(bound: Boundary, map: App.OSMData) {
-    const CACHE_DIR = getCacheDir();
-    if (existsSync(CACHE_DIR) === false) {
-        await mkdir(CACHE_DIR, { recursive: true });
-    }
-
-    const base = encodeFilename(bound).replace(/\.json$/, "");
-    // 一意な名前 → rename の atomic で中断されても本番ファイルは壊れない。
-    // 共有名にすると非同期 I/O が交錯して内容が混ざる
-    const tmpFileName = join(CACHE_DIR, `${base}-tmp.${process.pid}.${saveSeq++}.json`);
-    try {
-        await writeFile(tmpFileName, JSON.stringify(map));
-        await renameWithRetry(tmpFileName, join(CACHE_DIR, `${base}.json`));
-    } catch (e) {
-        await rm(tmpFileName, { force: true }).catch(() => { }); // 掃除が失敗しても原因を隠さない
-        throw e;
-    }
-}
-
-async function readCache(bound: Boundary): Promise<App.OSMData | null> {
-    try {
-        const CACHE_DIR = getCacheDir();
-
-        const fileName = join(CACHE_DIR, encodeFilename(bound));
-        const content = (await readFile(fileName)).toString();
-        const mapData: unknown = JSON.parse(content);
-
-        // 壊れたデータだけを弾く。
-        if (!isOSMData(mapData)) {
-            return null;
-        }
-
-        return mapData;
-    } catch (e) {
-        if ((e as { code?: string }).code === "ENOENT") {
-            return null;
-        } else if (e instanceof SyntaxError) {
-            // 壊れたキャッシュは再取得で修復する（従来は経路探索ごと 500 にしていた）
-            console.warn(`OSM キャッシュが壊れているため再取得します: ${encodeFilename(bound)}`, e);
-            return null;
-        } else {
-            throw e;
-        }
-    }
-}
 
 export async function cleanupStaleTempFiles(olderThanMs = 3600_000): Promise<number> {
     const CACHE_DIR = getCacheDir();
@@ -191,7 +121,4 @@ export async function listCachedOSMCells(): Promise<CachedCell[]> {
     return cells;
 }
 
-export const cacheManager: OSMCacheManager = {
-    saveCache,
-    readCache,
-};
+export const cacheManager = new FSCacheManager(getCacheDir, encodeFilename, isOSMData);

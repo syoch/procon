@@ -1,4 +1,5 @@
-import { boundaryContains, divideBoundary, simplifyBoundaries, type Boundary } from "../../src/lib/osm/boundary";
+import { describe } from "vitest";
+import { boundaryContains, boundaryCovers, divideBoundary, simplifyBoundaries, type Boundary } from "../../src/lib/osm/boundary";
 import { expect, test } from "vitest";
 
 function boundariesCovers(original: Boundary, divided: Boundary[]): boolean {
@@ -69,6 +70,30 @@ test("divideBoundary covers the original one", () => {
     }
   }
 })
+
+describe("boundaryCovers", () => {
+  const outer: Boundary = { minLat: 0, minLng: 0, maxLat: 10, maxLng: 10 };
+
+  test("内包される", () => {
+    expect(boundaryCovers(outer, { minLat: 2, minLng: 2, maxLat: 3, maxLng: 3 })).toBe(true);
+  });
+
+  test("境界が一致すれば含む", () => {
+    expect(boundaryCovers(outer, outer)).toBe(true);
+  });
+
+  test("一部だけ重なるのは含まない", () => {
+    expect(boundaryCovers(outer, { minLat: 5, minLng: 5, maxLat: 15, maxLng: 15 })).toBe(false);
+  });
+
+  test("接するだけなら含まない", () => {
+    expect(boundaryCovers(outer, { minLat: 10, minLng: 0, maxLat: 20, maxLng: 10 })).toBe(false);
+  });
+
+  test("完全に外は含まない", () => {
+    expect(boundaryCovers(outer, { minLat: 20, minLng: 20, maxLat: 30, maxLng: 30 })).toBe(false);
+  });
+});
 
 
 test("simplifyBoundaries(divided boundaries) === original boundary", () => {

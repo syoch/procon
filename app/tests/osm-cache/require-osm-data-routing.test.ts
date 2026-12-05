@@ -65,8 +65,8 @@ describe("カバレッジ境界をまたぐセル (requireOSMData 経由)", () =
         const routed = createOverpassFetcher(fetch);
         const saved: { bound: Boundary; data: App.OSMData }[] = [];
         const cache = {
-            readCache: vi.fn().mockResolvedValue(null),
-            saveCache: vi.fn(async (bound: Boundary, data: App.OSMData) => {
+            read: vi.fn().mockResolvedValue(null),
+            save: vi.fn(async (bound: Boundary, data: App.OSMData) => {
                 saved.push({ bound, data });
             }),
         };
@@ -87,7 +87,7 @@ describe("カバレッジ境界をまたぐセル (requireOSMData 経由)", () =
         const { fetch, calls } = fakeFetch();
         const routed = createOverpassFetcher(fetch);
         const saveCache = vi.fn();
-        const cache = { readCache: vi.fn().mockResolvedValue(null), saveCache };
+        const cache = { read: vi.fn().mockResolvedValue(null), save: saveCache };
 
         await requireOSMData(new RequestContext(new Date(), "POST", "/test"), INSIDE_CELL, cache, routed);
 

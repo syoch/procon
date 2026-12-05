@@ -69,7 +69,7 @@ function context(): RequestContext {
 }
 
 test("requireOSMData", async () => {
-  await requireOSMData(context(), BOUNDARY, { readCache, saveCache }, fetchOSM);
+  await requireOSMData(context(), BOUNDARY, { read: readCache, save: saveCache }, fetchOSM);
   expect(readCache).toHaveBeenCalledTimes(4);
   expect(readCache).toHaveBeenCalledWith(CACHED_BOUNDARY[0]);
   expect(readCache).toHaveBeenCalledWith(CACHED_BOUNDARY[1]);
@@ -87,7 +87,7 @@ test("readCache が reject しても cache スパンを記録する", async () =
   const failingReadCache = vi.fn().mockRejectedValue(new Error("boom"));
 
   await expect(
-    requireOSMData(ctx, BOUNDARY, { readCache: failingReadCache, saveCache }, fetchOSM),
+    requireOSMData(ctx, BOUNDARY, { read: failingReadCache, save: saveCache }, fetchOSM),
   ).rejects.toThrow("boom");
 
   expect(ctx.measuredEntries.some((entry) => entry.name === "cache")).toBe(true);
@@ -101,7 +101,7 @@ test("fetch の失敗は throw する", async () => {
     requireOSMData(
       context(),
       boundary,
-      { readCache: vi.fn().mockResolvedValue(null), saveCache: vi.fn() },
+      { read: vi.fn().mockResolvedValue(null), save: vi.fn() },
       fetchOSM,
     ),
   ).rejects.toThrow("429");
@@ -115,7 +115,7 @@ test("取得対象セルが上限を超えたら throw する (#117)", async () 
   const fetchOSM = vi.fn();
 
   await expect(
-    requireOSMData(context(), boundary, { readCache, saveCache }, fetchOSM),
+    requireOSMData(context(), boundary, { read: readCache, save: saveCache }, fetchOSM),
   ).rejects.toThrow("OSM の取得対象セルが 529 枚で上限 512 枚を超えています");
 
   expect(fetchOSM).not.toHaveBeenCalled();
@@ -130,7 +130,7 @@ test("取得対象セルが上限以内なら Overpass を叩く (#117)", async 
   await requireOSMData(
     context(),
     boundary,
-    { readCache: vi.fn().mockResolvedValue(null), saveCache: vi.fn() },
+    { read: vi.fn().mockResolvedValue(null), save: vi.fn() },
     fetchOSM,
   );
 
@@ -144,7 +144,7 @@ test("同じ範囲の同時 fetch は 1 回にまとめる (#115)", async () => 
   const fetchOSM = vi.fn(() => new Promise<App.OSMData>((resolve) => { resolveFetch = resolve; }));
   const readCache = vi.fn().mockResolvedValue(null);
   const saveCache = vi.fn().mockResolvedValue(undefined);
-  const cache = { readCache, saveCache };
+  const cache = { read: readCache, save: saveCache };
 
   const preload = requireOSMData(context(), boundary, cache, fetchOSM, true);
   const pathFind = requireOSMData(context(), boundary, cache, fetchOSM);
@@ -163,7 +163,7 @@ test("進行中の取得が覆うセルは再 fetch しない (#117)", async () 
   const inner: Boundary = { minLat: 0, minLng: 0, maxLat: 1 / 64, maxLng: 1 / 64 };
   let resolveFetch!: (data: App.OSMData) => void;
   const fetchOSM = vi.fn(() => new Promise<App.OSMData>((resolve) => { resolveFetch = resolve; }));
-  const cache = { readCache: vi.fn().mockResolvedValue(null), saveCache: vi.fn().mockResolvedValue(undefined) };
+  const cache = { read: vi.fn().mockResolvedValue(null), save: vi.fn().mockResolvedValue(undefined) };
 
   const outerRun = requireOSMData(context(), outer, cache, fetchOSM);
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -184,7 +184,7 @@ test("重なる範囲でも重複セルは 1 回しか fetch しない (#117)", 
   const lng: Boundary = { minLat: 0, minLng: 0, maxLat: 1 / 64, maxLng: 2 / 64 };
   const resolvers: ((data: App.OSMData) => void)[] = [];
   const fetchOSM = vi.fn((_boundaries: Boundary[]) => new Promise<App.OSMData>((resolve) => { resolvers.push(resolve); }));
-  const cache = { readCache: vi.fn().mockResolvedValue(null), saveCache: vi.fn().mockResolvedValue(undefined) };
+  const cache = { read: vi.fn().mockResolvedValue(null), save: vi.fn().mockResolvedValue(undefined) };
 
   const first = requireOSMData(context(), lat, cache, fetchOSM);
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -206,7 +206,7 @@ test("fetch が応答しなくても in-flight entry を TTL で解放する", a
   // 他のテストと重ならない境界を使う
   const boundary: Boundary = { minLat: 50, minLng: 50, maxLat: 50 + 2 / 64, maxLng: 50 + 2 / 64 };
   const fetchOSM = vi.fn(() => new Promise<App.OSMData>(() => { /* 応答しない */ }));
-  const cache = { readCache: vi.fn().mockResolvedValue(null), saveCache: vi.fn().mockResolvedValue(undefined) };
+  const cache = { read: vi.fn().mockResolvedValue(null), save: vi.fn().mockResolvedValue(undefined) };
 
   void requireOSMData(context(), boundary, cache, fetchOSM);
   await vi.advanceTimersByTimeAsync(0);

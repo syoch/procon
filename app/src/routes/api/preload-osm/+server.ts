@@ -22,6 +22,7 @@ const requestSchema = z.object({
 export const POST: RequestHandler = async ({ request }) => {
   const requestedAt = new Date();
   const reqCtx = new RequestContext(requestedAt, "POST", request.url);
+
   try {
     const body = await request.json();
     const query = requestSchema.safeParse(body);

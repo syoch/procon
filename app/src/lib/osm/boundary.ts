@@ -13,6 +13,13 @@ export function boundaryContains(boundary: Boundary, coordinate: App.Coordinate)
         && boundary.minLng <= coordinate.lng && coordinate.lng <= boundary.maxLng;
 }
 
+export function boundaryCovers(outer: Boundary, inner: Boundary): boolean {
+    return outer.minLat <= inner.minLat
+        && inner.maxLat <= outer.maxLat
+        && outer.minLng <= inner.minLng
+        && inner.maxLng <= outer.maxLng;
+}
+
 export function divideBoundary(boundary: Boundary): Boundary[] {
     const baseLat = Math.floor(boundary.minLat / deltaLatitude) * deltaLatitude;
     const baseLng = Math.floor(boundary.minLng / deltaLongitude) * deltaLongitude;

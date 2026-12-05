@@ -1,4 +1,4 @@
-import type { Boundary } from "./boundary";
+import { boundaryCovers, type Boundary } from "./boundary";
 import { env } from "$env/dynamic/private";
 
 /**
@@ -25,17 +25,6 @@ export type RoutedBoundaries = {
 };
 
 /**
- * `inner` が `outer` に完全に含まれるか。
- * 境界が一致する場合は含まれるとみなす。
- */
-export function containsBoundary(outer: Boundary, inner: Boundary): boolean {
-    return outer.minLat <= inner.minLat
-        && inner.maxLat <= outer.maxLat
-        && outer.minLng <= inner.minLng
-        && inner.maxLng <= outer.maxLng;
-}
-
-/**
  * 各 boundary をカバレッジの内外に振り分ける。**分割はしない。**
  *
  * `coverage` が null なら全て fallback に回す。
@@ -48,7 +37,7 @@ export function routeBoundaries(boundaries: Boundary[], coverage: Boundary | nul
     const selfHosted: Boundary[] = [];
     const fallback: Boundary[] = [];
     for (const boundary of boundaries) {
-        if (containsBoundary(coverage, boundary)) {
+        if (boundaryCovers(coverage, boundary)) {
             selfHosted.push(boundary);
         } else {
             fallback.push(boundary);
@@ -103,7 +92,7 @@ export function selfHostedConfig(): SelfHostedConfig | null {
  */
 export function isSelfHostedBoundary(bound: Boundary): boolean {
     const config = selfHostedConfig();
-    return config !== null && containsBoundary(config.coverage, bound);
+    return config !== null && boundaryCovers(config.coverage, bound);
 }
 
 /**

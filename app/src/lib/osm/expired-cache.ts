@@ -1,4 +1,4 @@
-import { simplifyBoundaries, type Boundary } from "./boundary";
+import { boundaryCovers, simplifyBoundaries, type Boundary } from "./boundary";
 import { isSelfHostedBoundary } from "./endpoint-routing";
 import { isOSMData, trimOSMData } from "./osm-data";
 import type { OSMFetcher } from "./types";
@@ -50,13 +50,6 @@ export type RefreshResult = {
     /** セル数の上限により次回以降に回した失効セル */
     deferred: number;
 };
-
-function isCoveredBy(cell: Boundary, query: Boundary): boolean {
-    return cell.minLat >= query.minLat
-        && cell.maxLat <= query.maxLat
-        && cell.minLng >= query.minLng
-        && cell.maxLng <= query.maxLng;
-}
 
 /**
  * TTL を超えたセルをまとめて取り直す。`procon-cache-refresh.timer` から定期実行される。
@@ -129,7 +122,7 @@ export async function refreshExpiredOSMCache(
     for (const cell of batch) {
         // simplifyBoundaries の出力は必ず入力セルを内包するので、ここに外れるのは
         // キャッシュディレクトリに手作りのファイルが混ざった場合だけ
-        if (!queries.some((query) => isCoveredBy(cell.bound, query))) {
+        if (!queries.some((query) => boundaryCovers(query, cell.bound))) {
             console.warn(`OSM キャッシュ更新: クエリ領域に含まれないセルを飛ばしました: ${cell.bound.minLat},${cell.bound.minLng},${cell.bound.maxLat},${cell.bound.maxLng}`);
             result.failed += 1;
             continue;

@@ -29,7 +29,7 @@ export const POST: RequestHandler = async ({ request }) => {
     const result = await refreshExpiredOSMCache(
       listCachedOSMCells,
       overpassFetcher,
-      cacheManager.saveCache,
+      cacheManager.save,
       { ttlMs: ttlMs(env.OSM_CACHE_TTL_DAYS) },
     );
 

@@ -7,6 +7,7 @@ import { MODE_IDS, MODE_PROFILES } from '$lib/mode_profiles';
 import type { ModeId } from '$lib/mode_rules';
 import { OSMCellLimitError } from '$lib/osm';
 import { RequestContext } from '$lib/tracing/requestContext';
+import { cacheManager } from '$lib/osm/fs-cache-manager';
 
 
 
@@ -68,8 +69,8 @@ export const POST: RequestHandler = async ({ request }) => {
         perfCtx.log(`request: ${describeRequest(req)}`);
 
         const res = "mode" in req
-            ? await doPathFind(perfCtx, req.begin, req.end, req.parameters ?? MODE_PROFILES[req.mode].defaultParameters, [], req.mode)
-            : await doPathFind(perfCtx, req.begin, req.end, req.parameters, req.wayHighway);
+            ? await doPathFind(perfCtx, req.begin, req.end, req.parameters ?? MODE_PROFILES[req.mode].defaultParameters, [], cacheManager, req.mode)
+            : await doPathFind(perfCtx, req.begin, req.end, req.parameters, req.wayHighway, cacheManager);
 
 
         return json(res)

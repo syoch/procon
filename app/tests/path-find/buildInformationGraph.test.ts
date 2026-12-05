@@ -1,9 +1,10 @@
 import { expect, test, vi } from "vitest";
-import { buildInformationGraph, pathToCoordinates } from "../../src/routes/api/path-find/pathFind";
+import { pathToCoordinates } from "../../src/routes/api/path-find/pathFind";
 import { CrossConvert } from "../../src/lib/cross_transform";
 import { fold2DegreeEdges } from "../../src/lib/fold2degree";
 import { transientSplit } from "../../src/lib/transient-split";
 import { distanceOf } from "../../src/lib/utils/haversine";
+import { buildInformationGraph } from "../../src/routes/api/path-find/infoGraph";
 
 // Node 上では leaflet が window を要求するため、距離計算だけのスタブに差し替える
 vi.mock("leaflet", async () => await import("../mocks/leaflet"));

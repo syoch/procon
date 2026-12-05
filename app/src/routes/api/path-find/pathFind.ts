@@ -9,7 +9,6 @@ import { transformOSMMapToOSMGraph } from '$lib/osm/graph';
 import { fold2DegreeEdges } from '$lib/fold2degree';
 
 import { requireOSMData } from '$lib/osm';
-import { cacheManager } from '$lib/osm/fs-cache-manager';
 import { overpassFetcher } from '$lib/osm/osm-fetcher';
 import { trimOSMDataByMode, trimOSMDataByWayHighway } from '$lib/osm/osm-data';
 import { distanceOf } from '$lib/utils/haversine';
@@ -27,6 +26,7 @@ import type { RequestContext } from '$lib/tracing/requestContext';
 import { getBoundaryBox } from '$lib/osm/path-boundary';
 import type { PathFindResult } from '$lib/api/path-find';
 import { buildInformationGraph } from './infoGraph';
+import type { OSMCacheManager } from '$lib/osm/types';
 
 /**
  * 始点・終点を道に吸着したときに許すずれの上限 [m]
@@ -130,6 +130,7 @@ export async function doPathFind(
     end: App.Coordinate,
     parameters: App.SearchParameters,
     wayHighway: string[],
+    cacheManager: OSMCacheManager,
     mode?: ModeId,
 ): Promise<PathFindResult> {
     if (!begin || !end) {

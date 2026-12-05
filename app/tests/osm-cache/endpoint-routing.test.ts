@@ -2,7 +2,6 @@ import { describe, expect, test, vi } from "vitest";
 
 import type { Boundary } from "../../src/lib/osm/boundary";
 import {
-    containsBoundary,
     parseCoverage,
     routeBoundaries,
 } from "../../src/lib/osm/endpoint-routing";
@@ -12,30 +11,6 @@ function cell(minLat: number, minLng: number): Boundary {
     const d = 1 / 64;
     return { minLat, minLng, maxLat: minLat + d, maxLng: minLng + d };
 }
-
-describe("containsBoundary", () => {
-    const outer: Boundary = { minLat: 0, minLng: 0, maxLat: 10, maxLng: 10 };
-
-    test("内包される", () => {
-        expect(containsBoundary(outer, { minLat: 2, minLng: 2, maxLat: 3, maxLng: 3 })).toBe(true);
-    });
-
-    test("境界が一致すれば含む", () => {
-        expect(containsBoundary(outer, outer)).toBe(true);
-    });
-
-    test("一部だけ重なるのは含まない", () => {
-        expect(containsBoundary(outer, { minLat: 5, minLng: 5, maxLat: 15, maxLng: 15 })).toBe(false);
-    });
-
-    test("接するだけなら含まない", () => {
-        expect(containsBoundary(outer, { minLat: 10, minLng: 0, maxLat: 20, maxLng: 10 })).toBe(false);
-    });
-
-    test("完全に外は含まない", () => {
-        expect(containsBoundary(outer, { minLat: 20, minLng: 20, maxLat: 30, maxLng: 30 })).toBe(false);
-    });
-});
 
 describe("routeBoundaries", () => {
     const coverage: Boundary = { minLat: 30, minLng: 130, maxLat: 40, maxLng: 140 };
@@ -107,21 +82,21 @@ describe("parseCoverage", () => {
     });
 
     test("要素数が違えば null (警告)", () => {
-        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
         expect(parseCoverage("1,2,3")).toBeNull();
         expect(warn).toHaveBeenCalled();
         warn.mockRestore();
     });
 
     test("数値でなければ null (警告)", () => {
-        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
         expect(parseCoverage("a,b,c,d")).toBeNull();
         expect(warn).toHaveBeenCalled();
         warn.mockRestore();
     });
 
     test("上下・左右が逆なら null (警告)", () => {
-        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
         expect(parseCoverage("40,130,30,140")).toBeNull();
         expect(parseCoverage("30,140,40,130")).toBeNull();
         expect(warn).toHaveBeenCalledTimes(2);

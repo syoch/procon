@@ -106,7 +106,7 @@ function fetchAndRegister(cells: Boundary[], queryBoundaries: Boundary[], fetchO
 export async function requireOSMData(
   reqCtx: RequestContext,
   boundary: Boundary,
-  { readCache, saveCache }: OSMCacheManager,
+  cacheManager: OSMCacheManager,
   fetchOSM: OSMFetcher,
   ignoreResult: boolean = false
 ): Promise<App.OSMData> {
@@ -118,7 +118,7 @@ export async function requireOSMData(
   try {
     // セルを並列に読む。Promise.all は入力順で結果を返すので、
     // 完了順ではなく dividedBoundaries の順に詰め直せる
-    const caches = await Promise.all(dividedBoundaries.map((b) => readCache(b)));
+    const caches = await Promise.all(dividedBoundaries.map((b) => cacheManager.read(b)));
     for (let i = 0; i < dividedBoundaries.length; i++) {
       const cache = caches[i];
       if (cache === null) {
@@ -129,7 +129,7 @@ export async function requireOSMData(
       cachedChunks.push(cache);
     }
   } finally {
-    // readCache が 1 つでも reject してもスパンを落とさない
+    // read が 1 つでも reject してもスパンを落とさない
     cacheReadMeasurement();
   }
 
@@ -160,7 +160,7 @@ export async function requireOSMData(
   if (fetchPromise !== null) {
     const fetchedData = await fetchPromise;
 
-    const saveCacheMeasurement = reqCtx.begin("saveCache");
+    const saveCacheMeasurement = reqCtx.begin("save");
     const splittedGrids = SplitOSMData(fetchedData);
     const subDatas = missing.map((b) => splittedGrids[`${b.minLat},${b.minLng}`] ?? { elements: [] });
     // 自前 Overpass が担当するセル (完全にカバレッジ内) はキャッシュしない。
@@ -172,7 +172,7 @@ export async function requireOSMData(
       .filter(({ b }) => isSelfHostedBoundary(b) === false);
     // セルを並列に書き込む。saveCache は tmp ファイル名が pid と連番で一意なので衝突しない
     const saved = await Promise.allSettled(
-      toSave.map(({ b, data }) => saveCache(b, data)),
+      toSave.map(({ b, data }) => cacheManager.save(b, data)),
     );
     // 書込みが終わる前に throw すると、書きかけの tmp ファイルが残る
     const failed = saved.find((r): r is PromiseRejectedResult => r.status === "rejected");
