@@ -96,6 +96,7 @@ function getComputedNode(graph: App.SearchGraph, edge: App.SearchGraph["edges"][
  * @param endNodes 探索終了地点
  * @param options 探索のオプション (一方通行を無視するか など)
  * @returns 経路の辺リスト
+ * @detail 単純な priority queue, dijkstra での探索を行う。
  */
 export function pathFind(graph: App.SearchGraph, params: App.SearchParameters, begin: App.NodeId[], endNodes: App.NodeId[], options: PathFindOptions = {}): App.EdgeId[] {
 
@@ -166,6 +167,5 @@ export function pathFind(graph: App.SearchGraph, params: App.SearchParameters, b
     }
   }
 
-  // 経路が見つからなかった場合は空の配列を返す
   return [];
 }
