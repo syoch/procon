@@ -116,7 +116,7 @@ export class AppState {
   parameterVariants: ParameterVariant[];
 
   /** 起動演出が終わったか。false の間 `appState` は "boot" を返す。 */
-  booted = $state(true);
+  booted = $state(false);
 
   #url = createUrlState();
 
@@ -126,6 +126,10 @@ export class AppState {
     locationSelection: null as "begin" | "end" | null,
     locationCandidates: null as LocationCandidate[] | null,
     selectedVariantIndex: 0,
+    mixScoreWeight: 0.3,
+    viewScoreWeight: 0.2,
+    widthScoreWeight: 0.6,
+    safetyWeight: 1,
   });
 
   constructor(
@@ -134,6 +138,22 @@ export class AppState {
   ) {
     this.parameterVariants = parameterVariants;
     this.session.selectedVariantIndex = selectedVariantIndex;
+
+    $effect(() => {
+      console.log(
+        this.session.mixScoreWeight,
+        this.session.viewScoreWeight,
+        this.session.widthScoreWeight,
+        this.session.safetyWeight,
+      );
+    })
+
+    $effect(() => {
+      const params = this.parameterVariants[this.session.selectedVariantIndex];
+      this.session.mixScoreWeight = params.mix_score_weight;
+      this.session.viewScoreWeight = params.view_score_weight;
+      this.session.widthScoreWeight = params.width_score_weight;
+    });
   }
 
   get begin(): LocationState {
@@ -153,6 +173,30 @@ export class AppState {
   }
   set locationCandidates(value: LocationCandidate[] | null) {
     this.session.locationCandidates = value;
+  }
+  get mixScoreWeight(): number {
+    return this.session.mixScoreWeight;
+  }
+  set mixScoreWeight(value: number) {
+    this.session.mixScoreWeight = value;
+  }
+  get viewScoreWeight(): number {
+    return this.session.viewScoreWeight;
+  }
+  set viewScoreWeight(value: number) {
+    this.session.viewScoreWeight = value;
+  }
+  get widthScoreWeight(): number {
+    return this.session.widthScoreWeight;
+  }
+  set widthScoreWeight(value: number) {
+    this.session.widthScoreWeight = value;
+  }
+  get safetyWeight(): number {
+    return this.session.safetyWeight;
+  }
+  set safetyWeight(value: number) {
+    this.session.safetyWeight = value;
   }
   /** 選択中プリセットの index (-1 は未選択) */
   get selectedVariantIndex(): number {

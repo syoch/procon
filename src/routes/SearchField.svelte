@@ -3,8 +3,9 @@
 		MainAppContext,
 		type LocationCandidate,
 	} from "$lib/app_state.svelte";
-	import IconSearch from "./IconSearch.svelte";
-	import IconPin from "./IconPin.svelte";
+
+	import IconSearch from "$lib/components/IconSearch.svelte";
+	import IconPin from "$lib/components/IconPin.svelte";
 
 	let {
 		placeholder = "",

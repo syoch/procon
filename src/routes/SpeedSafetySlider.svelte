@@ -1,22 +1,31 @@
 <script lang="ts">
-	import { SPEED_SAFETY_CENTER, SPEED_SAFETY_MAX } from "$lib/speed_safety";
+	import { MainAppContext } from "$lib/app_state.svelte";
+	import {
+		sliderToLambda,
+		SPEED_SAFETY_CENTER,
+		SPEED_SAFETY_MAX,
+	} from "$lib/speed_safety";
 
 	let {
-		value = $bindable(),
 		onchange,
 	}: {
-		/** スライダーの位置 (0 = 速さ優先、50 = 標準、100 = 安全優先) */
-		value: number;
 		/** つまみを離したときに呼ぶ (キーボードでは 1 回動かすごと) */
 		onchange?: () => void;
 	} = $props();
 
 	const uid = $props.id();
 
+	const ctx = MainAppContext.getInstance();
+	let slider_value = $state(50);
+
+	$effect(() => {
+		ctx.state.safetyWeight = sliderToLambda(slider_value);
+	});
+
 	const valueText = $derived(
-		value === SPEED_SAFETY_CENTER
+		slider_value === SPEED_SAFETY_CENTER
 			? "標準"
-			: value < SPEED_SAFETY_CENTER
+			: slider_value < SPEED_SAFETY_CENTER
 				? "速さ優先"
 				: "安全優先",
 	);
@@ -29,7 +38,7 @@
 		min="0"
 		max={SPEED_SAFETY_MAX}
 		step={SPEED_SAFETY_CENTER}
-		bind:value
+		bind:value={slider_value}
 		{onchange}
 		list="{uid}-ticks"
 		aria-label="速さと安全のどちらを優先するか"

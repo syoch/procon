@@ -3,23 +3,23 @@
 	import { fade, fly } from "svelte/transition";
 	import { cubicOut, backOut } from "svelte/easing";
 
-	import MapViewer from "$lib/components/MapViewer.svelte";
+	import widenaviLogo from "$lib/assets/widenavi-logo.svg";
+
 	import type { SharpTurn } from "$lib/sharp_turn";
 	import type { PathFindResult } from "$lib/api/path-find";
 	import type { WidthCoverage } from "$lib/road_width";
-
-	import { SPEED_SAFETY_CENTER, sliderToLambda } from "$lib/speed_safety";
+	import { sliderToLambda } from "$lib/speed_safety";
 	import { createLatestGuard } from "$lib/utils/latest";
-	import DetailButton from "$lib/components/figma/DetailButton.svelte";
-	import DetailPanel from "$lib/components/SidePanel.svelte";
-	import TitleScreen from "$lib/components/figma/TitleScreen.svelte";
-	import SearchingOverlay from "$lib/components/figma/SearchingOverlay.svelte";
-	import widenaviLogo from "$lib/assets/widenavi-logo.svg";
-
-	import { MainAppContext, type ParameterVariant } from "$lib/app_state.svelte";
-	import { SelectMarker } from "$lib/utils/selectMarker.svelte";
 	import { MODE_IDS, MODE_PROFILES } from "$lib/mode_profiles";
 	import { debounce } from "$lib/utils/debounce";
+	import { MainAppContext, type ParameterVariant } from "$lib/app_state.svelte";
+
+	import { SelectMarker } from "$lib/utils/selectMarker.svelte";
+	import DetailButton from "$lib/components/DetailButton.svelte";
+	import Spinner from "$lib/components/Spinner.svelte";
+
+	import DetailPanel from "./SidePanel.svelte";
+	import MapViewer from "./MapViewer.svelte";
 
 	/** 端点の連続変更をまとめてから先読みを出すまでの待ち時間 [ms] */
 	const PRELOAD_DEBOUNCE_MS = 400;
@@ -149,7 +149,6 @@
 		// 手動の検索が始まったら、待機中の探し直しは捨てる
 		researchWithNewBalance.cancel();
 		const isLatest = latestSearch.begin();
-		showSliders = false;
 		error = null;
 		hasSearched = true;
 		pathResult = [];
@@ -165,14 +164,20 @@
 			crossingRoadNames: [],
 		};
 
-		const totalSlider = slider1 + slider2 + slider3;
+		const totalSlider =
+			ctx.state.mixScoreWeight +
+			ctx.state.viewScoreWeight +
+			ctx.state.widthScoreWeight;
 
 		const params: App.SearchParameters = {
 			...ctx.searchParameters,
-			lambda: sliderToLambda(speedSafety),
-			mix_score_weight: totalSlider === 0 ? 0 : slider1 / totalSlider,
-			view_score_weight: totalSlider === 0 ? 0 : slider2 / totalSlider,
-			width_score_weight: totalSlider === 0 ? 0 : slider3 / totalSlider,
+			lambda: sliderToLambda(ctx.state.safetyWeight),
+			mix_score_weight:
+				totalSlider === 0 ? 0 : ctx.state.mixScoreWeight / totalSlider,
+			view_score_weight:
+				totalSlider === 0 ? 0 : ctx.state.viewScoreWeight / totalSlider,
+			width_score_weight:
+				totalSlider === 0 ? 0 : ctx.state.widthScoreWeight / totalSlider,
 		};
 
 		// 送るのは重みの数値だけ (プリセットの表示名などは含めない)
@@ -259,7 +264,7 @@
 
 	// 起動演出。
 	$effect(() => {
-		const timer = setTimeout(() => (ctx.state.booted = true), 1500);
+		const timer = setTimeout(() => (ctx.state.booted = true), 1500 * 0);
 		return () => clearTimeout(timer);
 	});
 
@@ -293,59 +298,11 @@
 		})();
 	});
 
-	let showSliders = $state(false);
 	/** /api/path-find の応答を待っている間 true。スピナーを出す */
 	let isSearching = $state(false);
-	//スライダー初期値
-	let slider1 = $state(50);
-	let slider2 = $state(50);
-	let slider3 = $state(50);
-	/** 速さ⇔安全スライダーの位置 (車種を変えても保つ) */
-	let speedSafety = $state(SPEED_SAFETY_CENTER);
-	$effect(() => {
-		const params = ctx.state.parameterVariants[ctx.state.selectedVariantIndex];
-		slider1 = params.mix_score_weight * 100;
-		slider2 = params.view_score_weight * 100;
-		slider3 = params.width_score_weight * 100;
-	});
 </script>
 
 <MapViewer bind:map bind:pathResult {sharpTurns} {onClick}></MapViewer>
-
-{#snippet scoreSliders()}
-	<div
-		class="slider-group"
-		class:slider-popover={ctx.state.appState === "menu-result"}
-	>
-		<label for="slider1">混在スコア: {slider1}</label>
-		<input
-			type="range"
-			min="0"
-			max="100"
-			id="slider1"
-			bind:value={slider1}
-			class="custom-slider"
-		/>
-		<label for="slider2">視界(曲率)スコア: {slider2}</label>
-		<input
-			type="range"
-			min="0"
-			max="100"
-			id="slider2"
-			bind:value={slider2}
-			class="custom-slider"
-		/>
-		<label for="slider3">幅員スコア: {slider3}</label>
-		<input
-			type="range"
-			min="0"
-			max="100"
-			id="slider3"
-			bind:value={slider3}
-			class="custom-slider"
-		/>
-	</div>
-{/snippet}
 
 {#if ctx.state.appState === "app"}
 	<div class="menu-button" transition:fade={{ duration: 120 }}>
@@ -362,36 +319,28 @@
 					ctx.state.appState === "menu-result" ? "menu-detail" : "app";
 			}}
 			{startSearch}
-			{speedSafety}
 			{totalDistance}
 			{totalTime}
 			{researchWithNewBalance}
-			{showSliders}
 			{informationGraph}
 			{widthCoverage}
-			{scoreSliders}
 		/>
 	</div>
 {:else if ctx.state.appState === "boot"}
-	<button
-		type="button"
-		class="boot"
-		aria-label="スキップ"
-		in:fade={{ duration: 300 }}
-		out:fade={{ duration: 500 }}
-	>
-		<TitleScreen />
+	<div class="title-screen full-overlay" aria-hidden="true">
 		<img
 			class="splash-logo"
 			src={widenaviLogo}
 			alt="Wide Navi"
 			in:fly={{ delay: 500, y: -600, duration: 958, easing: backOut }}
 		/>
-	</button>
+	</div>
 {/if}
 
 {#if isSearching}
-	<SearchingOverlay />
+	<div class="searching-overlay full-overlay">
+		<Spinner variant="gray" dotRadius={7.16} ringRadius={64} duration={800} />
+	</div>
 {/if}
 
 {#if error}
@@ -430,43 +379,24 @@
 		box-shadow: var(--wn-shadow);
 	}
 
-	.boot {
+	.full-overlay {
 		position: fixed;
 		inset: 0;
 		z-index: 100;
-		padding: 0;
-		border: none;
-		background: transparent;
-		cursor: pointer;
+	}
+
+	.title-screen {
+		background: var(--wn-green);
+	}
+
+	.searching-overlay {
+		background: var(--wn-scrim);
+		display: grid;
+		place-items: center;
 	}
 
 	.splash-logo {
-		position: fixed;
-		inset: 0;
-		width: 100%;
-		height: 100%;
 		object-fit: contain;
 		pointer-events: none;
-		z-index: 101;
-	}
-
-	/* スライダーグループのスタイル */
-	.slider-group {
-		display: flex;
-		flex-direction: column; /* 縦向きに並べる */
-		gap: 15px; /* スライダー同士の隙間をあける */
-		padding: 15px;
-		background: white;
-		border-radius: 8px;
-		z-index: 1000; /* 地図などの手前に表示させる */
-	}
-
-	.slider-popover {
-		top: 575px; /* 開閉ボタン (542px) のすぐ下 */
-		max-height: calc(
-			100% - 590px
-		); /* 低い画面では、はみ出さずスクロールにする */
-		overflow-y: auto;
-		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 	}
 </style>

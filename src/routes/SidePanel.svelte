@@ -1,42 +1,85 @@
 <script lang="ts">
 	import { fade } from "svelte/transition";
-	import BackButton from "./figma/BackButton.svelte";
-	import WideNaviLogo from "./figma/WideNaviLogo.svelte";
-	import SpeedSafetySlider from "$lib/components/SpeedSafetySlider.svelte";
+
 	import { formatDuration } from "$lib/utils/duration";
-	import VehicleSelect from "$lib/components/figma/VehicleSelect.svelte";
-	import GreenButton from "$lib/components/figma/GreenButton.svelte";
-	import SearchField from "$lib/components/figma/SearchField.svelte";
-	import Navigation from "$lib/navigation/Navigation.svelte";
-	import { MainAppContext } from "$lib/app_state.svelte";
 	import type { WidthCoverage } from "$lib/road_width";
+	import { MainAppContext } from "$lib/app_state.svelte";
+
+	import BackButton from "$lib/components/BackButton.svelte";
+	import WideNaviLogo from "$lib/components/WideNaviLogo.svelte";
+	import GreenButton from "$lib/components/GreenButton.svelte";
+	import Navigation from "$lib/navigation/Navigation.svelte";
+
+	import VehicleSelect from "./VehicleSelect.svelte";
+	import SearchField from "./SearchField.svelte";
+	import SpeedSafetySlider from "./SpeedSafetySlider.svelte";
 
 	let {
 		onback,
 		startSearch,
-		speedSafety,
 		totalDistance,
 		totalTime,
 		researchWithNewBalance,
-		showSliders,
 		informationGraph,
 		widthCoverage,
-		scoreSliders,
 	}: {
 		onback: (e: MouseEvent) => void;
 		startSearch: (e: MouseEvent) => void;
-		speedSafety: number;
 		totalDistance?: number;
 		totalTime?: number;
 		researchWithNewBalance: () => void;
-		showSliders: boolean;
 		informationGraph: App.InformationGraph | null;
 		widthCoverage?: WidthCoverage;
-		scoreSliders: () => any;
 	} = $props();
 
 	const ctx = MainAppContext.getInstance();
+
+	let showSliders = $state(false);
 </script>
+
+{#snippet scoreSliders()}
+	<div
+		class="slider-group"
+		class:slider-popover={ctx.state.appState === "menu-result"}
+	>
+		<label for="slider1">
+			混在スコア: {(ctx.state.mixScoreWeight * 100).toFixed(0)}
+		</label>
+		<input
+			type="range"
+			min="0"
+			max="1"
+			step="0.01"
+			id="slider1"
+			bind:value={ctx.state.mixScoreWeight}
+			class="custom-slider"
+		/>
+		<label for="slider2">
+			視界(曲率)スコア: {(ctx.state.viewScoreWeight * 100).toFixed(0)}
+		</label>
+		<input
+			type="range"
+			min="0"
+			max="1"
+			step="0.01"
+			id="slider2"
+			bind:value={ctx.state.viewScoreWeight}
+			class="custom-slider"
+		/>
+		<label for="slider3">
+			幅員スコア: {(ctx.state.widthScoreWeight * 100).toFixed(0)}
+		</label>
+		<input
+			type="range"
+			min="0"
+			max="1"
+			step="0.01"
+			id="slider3"
+			bind:value={ctx.state.widthScoreWeight}
+			class="custom-slider"
+		/>
+	</div>
+{/snippet}
 
 <div class="panel">
 	<div class="header">
@@ -67,7 +110,7 @@
 			</div>
 		</div>
 		<div style="margin-bottom: 24px;" transition:fade={{ duration: 140 }}>
-			<SpeedSafetySlider bind:value={speedSafety} />
+			<SpeedSafetySlider />
 		</div>
 		{@render scoreSliders()}
 	{:else}
@@ -115,14 +158,18 @@
 				<VehicleSelect />
 			</div>
 			<div style="flex: 0 0 36px;"></div>
-			<GreenButton label="検索" width={60} onclick={startSearch} />
+			<GreenButton
+				label="検索"
+				width={60}
+				onclick={(e) => {
+					showSliders = false;
+					startSearch(e);
+				}}
+			/>
 		</div>
 
 		<div style="margin-bottom: 16px;">
-			<SpeedSafetySlider
-				bind:value={speedSafety}
-				onchange={researchWithNewBalance}
-			/>
+			<SpeedSafetySlider onchange={researchWithNewBalance} />
 		</div>
 
 		<div style="display: flex; vertical-align: middle; margin-bottom: 24px;">
@@ -234,5 +281,24 @@
 		border-radius: 4px;
 		cursor: pointer;
 		font-size: 12px;
+	}
+	/* スライダーグループのスタイル */
+	.slider-group {
+		display: flex;
+		flex-direction: column; /* 縦向きに並べる */
+		gap: 15px; /* スライダー同士の隙間をあける */
+		padding: 15px;
+		background: white;
+		border-radius: 8px;
+		z-index: 1000; /* 地図などの手前に表示させる */
+	}
+
+	.slider-popover {
+		top: 575px; /* 開閉ボタン (542px) のすぐ下 */
+		max-height: calc(
+			100% - 590px
+		); /* 低い画面では、はみ出さずスクロールにする */
+		overflow-y: auto;
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 	}
 </style>
