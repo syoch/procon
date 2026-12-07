@@ -91,10 +91,10 @@
 <style>
 	.wrapper {
 		position: relative;
-		width: 300px;
+		width: 100%;
 	}
 	.field {
-		width: 300px;
+		width: 100%;
 		height: 40px;
 		box-sizing: border-box;
 		border-radius: 20px;
@@ -125,7 +125,7 @@
 		position: absolute;
 		top: 40px;
 		left: 0;
-		width: 300px;
+		width: 100%;
 		box-sizing: border-box;
 		margin: 0;
 		padding: 0;

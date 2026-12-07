@@ -116,7 +116,7 @@ export class AppState {
   parameterVariants: ParameterVariant[];
 
   /** 起動演出が終わったか。false の間 `appState` は "boot" を返す。 */
-  booted = $state(false);
+  booted = $state(true);
 
   #url = createUrlState();
 

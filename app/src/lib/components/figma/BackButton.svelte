@@ -4,20 +4,12 @@
 	let { onclick }: { onclick?: (e: MouseEvent) => void } = $props();
 </script>
 
-<button
-	type="button"
-	class="back-button"
-	aria-label="戻る"
-	{onclick}
->
+<button type="button" class="back-button" aria-label="戻る" {onclick}>
 	<IconBack />
 </button>
 
 <style>
 	.back-button {
-		position: absolute;
-		top: 0;
-		right: 0;
 		width: 64px;
 		height: 64px;
 		padding: 0;

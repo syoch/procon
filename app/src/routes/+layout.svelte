@@ -70,7 +70,7 @@
 		--wn-font: "Noto Sans JP", sans-serif;
 
 		/* レイアウト (Figma パネル幅 398 / 高さは画面いっぱい) */
-		--wn-panel-width: 398px;
+		--wn-panel-width: 400px;
 		--wn-panel-height: 100dvh;
 		--wn-panel-left: 0px;
 		--wn-panel-top: 0px;

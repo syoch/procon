@@ -10,7 +10,7 @@
 	.logo {
 		font-family: var(--wn-font);
 		font-weight: 700;
-		line-height: 1;
+		line-height: 64px;
 		letter-spacing: -0.5px;
 		white-space: nowrap;
 	}

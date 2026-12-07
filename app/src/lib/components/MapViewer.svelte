@@ -82,11 +82,11 @@
 
 <style>
   #map {
-    height: 100vh;
-    width: 100vw;
-    position: absolute;
+    position: fixed;
     top: 0;
     left: 0;
+    height: 100vh;
+    width: 100vw;
     z-index: 0;
   }
 </style>
