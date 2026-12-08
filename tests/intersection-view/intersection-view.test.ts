@@ -24,7 +24,7 @@ const crossroad = (): App.OSMGraph => {
   for (const [id, [x, y]] of Object.entries(legs)) {
     graph.nodes[id] = { type: "MapNode", id, coordinate: at(x, y), edges: [`e${id}`] };
     graph.nodes.x.edges.push(`e${id}`);
-    graph.edges[`e${id}`] = { type: "OSMEdge", id: `e${id}`, begin: "x", end: id, highway: "residential", width: null, sidewalk: null, direction: "both" };
+    graph.edges[`e${id}`] = { type: "OSMEdge", id: `e${id}`, begin: "x", end: id, highway: "residential", width: null, sidewalk: null, direction: "both", maxspeed: null, lanes: null, tags: {} };
   }
   return graph;
 };

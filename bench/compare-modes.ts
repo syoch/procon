@@ -16,7 +16,7 @@
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CrossConvert } from "../src/lib/cross_transform";
@@ -32,18 +32,20 @@ import {
   removeNarrowEdges,
   type WidthCoverage,
 } from "../src/lib/road_width";
-import type { GsiRoadSegment } from "../src/lib/gsi/parse";
+import { validateGsiRoadTile, type GsiRoadSegment } from "../src/lib/gsi/parse";
+import { cachedFetcher, TableCache } from "../src/lib/utils/cache";
+import { FSCacheManager } from "../src/lib/utils/cache/fsCacheManager";
 import { distanceOf } from "../src/lib/utils/haversine";
 import { MODE_IDS, MODE_PROFILES } from "../src/lib/mode_profiles";
 import type { ModeId, ModeProfile } from "../src/lib/mode_rules";
 import { trimOSMDataByMode } from "../src/lib/osm/osm-data";
 import {
+  GSI_TILE_ZOOM,
   requireGsiRoadSegmentsForTiles,
   tileKey,
   tilesAlongPath,
   type GsiTile,
 } from "../src/lib/gsi";
-import { gsiCacheManager } from "../src/lib/gsi/fs-cache-manager";
 import { fetchGsiRoadTile } from "../src/lib/gsi/gsi-fetcher";
 import {
   MAX_GSI_PASSES,
@@ -54,11 +56,46 @@ import {
 } from "../src/routes/api/path-find/pathFind";
 import { clone } from "./lib/harness";
 import { fixtureBoundary, loadFixture } from "./lib/data";
+import { env } from "./env-stub";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** 既定の始点・終点。フィクスチャ（長岡市中心部）の内側に収まる 2 点 */const DEFAULT_BEGIN: App.Coordinate = { lat: 37.4448, lng: 138.8537 }; // 長岡駅
-const DEFAULT_END: App.Coordinate = { lat: 37.4326, lng: 138.9042 }; // 長岡プラ不像
+/** OSM のキャッシュと同じディレクトリの下の gsi/ に保存する */
+function getGsiCacheDir(): string {
+  const cacheDir = env.OSM_CACHE_DIR;
+  if (!cacheDir) {
+    throw new Error("OSM_CACHE_DIR 環境変数が設定されていません");
+  }
+  return join(cacheDir, "gsi");
+}
+
+const gsiFetcher = cachedFetcher([
+  /** メモリに持つタイル数は探索時の上限の 2 倍 (2048) */
+  new TableCache<GsiTile, GsiRoadSegment[]>(2048),
+
+  new FSCacheManager<GsiTile, GsiRoadSegment[]>(
+    getGsiCacheDir,
+    (tile) => `${GSI_TILE_ZOOM}-${tile.x}-${tile.y}.json`,
+    (fname) => fname.endsWith(".json") ? (() => {
+      const parts = fname.slice(0, -5).split("-");
+      if (parts.length !== 3) return null;
+      const [zoomStr, xStr, yStr] = parts;
+      const zoom = parseInt(zoomStr);
+      const x = parseInt(xStr);
+      const y = parseInt(yStr);
+      if (isNaN(zoom) || isNaN(x) || isNaN(y)) return null;
+      return { zoom, x, y };
+    })() : null,
+    validateGsiRoadTile
+  ),
+], fetchGsiRoadTile);
+
+/**
+ * 既定の始点・終点。
+ * フィクスチャ（長岡市中心部）の内側に収まる 2 点。
+ */
+const DEFAULT_BEGIN: App.Coordinate = { lat: 37.4448, lng: 138.8537 }; // 長岡駅
+const DEFAULT_END: App.Coordinate = { lat: 37.4326, lng: 138.9042 }; // 長岡市中心部
 
 type Options = {
   begin: App.Coordinate;
@@ -152,7 +189,7 @@ function printUsage() {
   console.log(`使い方: pnpm bench:modes [オプション]
 
   --begin <lat,lng>      始点 (既定 ${DEFAULT_BEGIN.lat},${DEFAULT_BEGIN.lng} = 長岡駅)
-  --end <lat,lng>        終点 (既定 ${DEFAULT_END.lat},${DEFAULT_END.lng} = 長岡プラ不像)
+  --end <lat,lng>        終点 (既定 ${DEFAULT_END.lat},${DEFAULT_END.lng} = 長岡市中心部)
   --modes <a,b,...>      比較するモード (既定 ${MODE_IDS.join(",")})
   --reference <mode>     一致率の基準にするモード (既定 car)
   --no-gsi               国土地理院の幅員を使わずに探索する
@@ -160,7 +197,7 @@ function printUsage() {
   --json <path>          結果を JSON で書き出す
   -h, --help             この表示
 
-一致率は「経路が使う FoldedEdge (= OSM の way) の集合が、短い方の経路と何割一致するか」。
+一致率は「経路が使う FoldedEdge (= OSM の way) の集合と、基準モード（既定 car）の経路との一致率」。
 道そのものはモードをまたいで同じ id を持つのでこれで比べられる。
 交差点内部の MapVCrossEdge は隣接ノードがそのモードのグラフに含まれるかどうかで id が変わるため数えない。
 
@@ -243,7 +280,7 @@ async function searchMode(
 
   for (let pass = 1; ; pass++) {
     const gsiSegments = useGsi
-      ? await requireGsiRoadSegmentsForTiles([...tiles.values()], gsiCacheManager, fetchGsiRoadTile)
+      ? await requireGsiRoadSegmentsForTiles([...tiles.values()], gsiFetcher)
       : [];
 
     const { graph, widthApplied, narrowRemoved } = buildSearchGraph(osmData, profile, gsiSegments);
@@ -358,7 +395,8 @@ function printTable(results: SearchResult[], options: Options) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
 
-  // gsiCacheManager は OSM_CACHE_DIR の下で gsi/ を使う。先に差し替えておく
+  // gsiFetcher は OSM_CACHE_DIR の下の gsi/ をキャッシュ先にする。
+  // 先に OSM_CACHE_DIR を差し替えておく。
   mkdirSync(options.gsiCacheDir, { recursive: true });
   process.env.OSM_CACHE_DIR = options.gsiCacheDir;
 

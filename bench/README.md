@@ -15,7 +15,6 @@ CI では計算量の変化のような回帰も検出する。
 ## 使い方
 
 ```bash
-cd app
 
 # 実測回数と暖機回数は必須。CI と同じ値を渡すと CI の結果を再現できる
 export OSM_CACHE_DIR=/tmp/procon-osm-cache
@@ -26,7 +25,7 @@ node bench/.build/bench.mjs --iterations 20 --warmup 5 --scenario pipeline
 node bench/.build/bench.mjs --iterations 20 --warmup 5 --json /tmp/out.json --quiet
 node bench/.build/bench.mjs --help
 
-pnpm bench -- --iterations 20 --warmup 5   # バンドルと実行をまとめて行う
+pnpm bench --iterations 20 --warmup 5   # バンドルと実行をまとめて行う
 
 # 2 つの結果を比べる（CI が内部で実行しているもの）
 node bench/compare.mjs --base base.json --head head.json [--tolerance 1.5] [--format markdown]
@@ -42,7 +41,7 @@ node で実行する。アプリと同じ TypeScript ソースを `$lib` など�
 必要があるため、Vite / SvelteKit は通さない。
 
 実測回数と暖機回数には既定値が無いので、測るたびに指定する。
-値が決まっているのは [`deploy.yml`](../../.github/workflows/deploy.yml) の
+値が決まっているのは [`deploy.yml`](../.github/workflows/deploy.yml) の
 `BENCH_ITERATIONS` / `BENCH_WARMUP` の 2 つだけで、base と head に同じ値を渡す。
 
 ## シナリオ
@@ -88,7 +87,7 @@ ID はモードを使うシナリオでは `{シナリオ}/{モード}/{段}`、
 
 ### ID に入れるもの
 
-ID には**上流から渡えず、リビジョンによって変動しうる値だけ**を入れる。
+ID には**上流から渡せず、リビジョンによって変動しうる値だけ**を入れる。
 
 | 値 | 扱い |
 |---|---|
@@ -133,7 +132,7 @@ CI が **base のコードと head のコードを同じランナー上で 2 回
 2. `base` を計測して `bench-base.json`、`head` を計測して `bench-head.json`
 3. `compare.mjs` で測定項目 ID ごとに比較。許容倍率（既定 1.5 倍）を超えた項目があれば exit 1
 
-`base` は**自分の bench で自分の `app/src` をビルドする**。
+`base` は**自分の bench で自分の `src` をビルドする**。
 
 比較は測定項目 ID 単位で行うので、base の bench が head の bench と違っても
 同じ ID の測定項目同士は比較できる。
@@ -146,7 +145,7 @@ App@base    <-> bench/Measure@base   ->  bench 結果 ---+
 App@HEAD   <-> bench/Measure@HEAD   ->  bench 結果 ---+
 ```
 
-これで `app/src` のモジュール移動が自由になる。移動すると bench の import パスも追随して
+これで `src` のモジュール移動が自由になる。移動すると bench の import パスも追随して
 bench の内容が変わるが、測定項目が同じなら比較はそのまま成立する。
 
 ### ジョブの結論は 4 状態
@@ -164,7 +163,7 @@ bench の内容が変わるが、測定項目が同じなら比較はそのま�
 比較不成立は「校正（機械の速度）が外れた」「測定項目 ID が一致しない」「結果 JSON の版が違う」の 3 つで、
 いずれも性能の悪化ではない。
 `exit 3` は比較不成立とも別で、`compare.mjs` 自身が原因のケースだけを指す。
-分けた根拠は [`docs/設計/09-bench測定と比較.md`](../../docs/設計/09-bench測定と比較.md)
+分けた根拠は [`docs/設計/09-bench測定と比較.md`](../docs/設計/09-bench測定と比較.md)
 の「bench 自身の不整合は exit 3 で分ける」に書いてある。
 
 `base` に bench が無いときと `base` の計測が失敗したときは書き分ける。
@@ -172,7 +171,7 @@ bench の内容が変わるが、測定項目が同じなら比較はそのま�
 | 状況 | ジョブ | 理由 |
 |---|---|---|
 | `base` に bench が無い | 緑 + 注記（`::notice::`） | 出力契約を変えた PR の過渡期。merge すると解消する |
-| `base` の計測が失敗した | 赤（`::error::`） | `base` は自分の bench で自分の `app/src` をビルドしている。失敗は `base` 自身の破損か依存解決の失敗を意味する |
+| `base` の計測が失敗した | 赤（`::error::`） | `base` は自分の bench で自分の `src` をビルドしている。失敗は `base` 自身の破損か依存解決の失敗を意味する |
 
 **緑に見えるのに回帰を検出していない状態は、検証されていないより悪いため、`base` の計測失敗は赤にする。**
 `base` に bench が無いのは出力契約を変えた PR でしか出ないので、注記にして次の PR で消えるようにする。
@@ -323,7 +322,6 @@ CI はその 1 行で注記の等級を切り替える。
 ばらつきを数値で見せる**。
 
 ```bash
-cd app
 node bench/build.mjs
 node bench/scripts/measure-noise.mjs --iterations 20 --warmup 5 --runs 9   # 9 回分のばらつきを採取する
 node bench/scripts/measure-noise.mjs --iterations 20 --warmup 5 --scenario split --runs 5
@@ -375,14 +373,14 @@ OSM_CACHE_DIR/
 
 セルファイル名が領域を表し、規模もセルから数えられるので manifest は置かない。
 セルファイル名は `fs-cache-manager` の `encodeFilename` と同じ形式にする。
-`cache-read` シナリオはこのセルを実際に `readCache` するため、
+`cache-read` シナリオはこのセルを実際に `read` するため、
 ファイル名と中身の形式を変えると壊れる。
 
 ### 取得する
 
 `scripts/fetch-fixture.ts` が `requireOSMData` を通すので、
 セルの分割・問い合わせ・保存はすべて本番と同じ経路になる。
-取得済みのセルは `readCache` が飛ばし、残りを `simplifyBoundaries` で 1 クエリにまとめるので、
+取得済みのセルは `read` が飛ばし、残りを `simplifyBoundaries` で 1 クエリにまとめるので、
 1 回の実行で投げるクエリは 1 本だけになる。
 
 公開 Overpass は混雑すると 504 を返すので、失敗したときは全体を取り直す。
@@ -390,7 +388,6 @@ OSM_CACHE_DIR/
 全セルが揃っていれば何もせず終わる（no-op）。
 
 ```bash
-cd app
 node bench/build.mjs
 OSM_CACHE_DIR=/tmp/procon-osm-cache node bench/.build/fetch-fixture.mjs
 ```
@@ -418,7 +415,7 @@ bench/
 ├── compare-modes.ts               # エントリ。5 モードの経路差を比べる（時間は測らない）
 ├── compare.mjs                    # 2 つの結果を ID で突き合わせる（回帰チェック）
 ├── env-stub.ts                    # $env/dynamic/private の差し替え
-├── run.ts                         # エントリ。引数解析・出力・回帰チェック
+├── run.ts                         # エントリ。引数解析・出力（回帰判定は compare.mjs）
 ├── lib/
 │   ├── data.ts                    # フィクスチャ読み込み・始点終点の決定
 │   ├── harness.ts                 # 暖機・反復・中央値集計と StageRecorder
@@ -440,7 +437,6 @@ bench/
 Issue #85（モードごとのスコアの見直し）の検証手段として作った。
 
 ```bash
-cd app
 pnpm bench:modes                                    # 既定の始点・終点で 5 モードを探索
 pnpm bench:modes --begin 37.4448,138.8537 --end 37.4326,138.9042
 pnpm bench:modes --modes walk,bicycle,truck         # 比較するモードを選ぶ
@@ -471,14 +467,14 @@ way の id はモードをまたいで同じなのでこれで比べられる。
 数値を再現するときは、このディレクトリを保存して `--gsi-cache-dir` で渡す。
 
 実測した数値と、その読み方は
-[`docs/設計/04-スコアリングと経路探索.md`](../../docs/設計/04-スコアリングと経路探索.md)
+[`docs/設計/04-スコアリングと経路探索.md`](../docs/設計/04-スコアリングと経路探索.md)
 の「モードごとのスコア」に書いてある。
 
 ## 正しさの検証について
 
 このハーネスは**時間を測るだけ**で、出力の正しさは検証しない。
 `SplitOSMData` の重複やセル取りこぼしの検証は
-`app/tests/osm-cache/split-osm-data.test.ts` の責務なので、そちらに回帰テストを書くこと。
+`tests/osm-cache/split-osm-data.test.ts` の責務なので、そちらに回帰テストを書くこと。
 
 `pipeline` の `pathLength`（情報）が 0 になったら測定が成立していない
 （始点・終点が道から離れ、`transientSplit` が空振りしている）。

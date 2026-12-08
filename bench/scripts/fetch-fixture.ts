@@ -10,11 +10,13 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { requireOSMData } from "../../src/lib/osm/index";
-import { cacheManager } from "../../src/lib/osm/fs-cache-manager";
+import { getCacheManager } from "../../src/lib/osm/fs-cache-manager";
 import { overpassFetcher } from "../../src/lib/osm/osm-fetcher";
 import { divideBoundary, type Boundary } from "../../src/lib/osm/boundary";
 import { RequestContext } from "../../src/lib/tracing/requestContext";
 import { readFixtureStats } from "../lib/data";
+
+const cacheManager = getCacheManager();
 
 /**
  * 取得する領域（長岡市中心部）。
@@ -52,7 +54,7 @@ function cacheDir(): string {
 async function missingCells(cells: Boundary[]): Promise<Boundary[]> {
   const missing: Boundary[] = [];
   for (const cell of cells) {
-    if ((await cacheManager.readCache(cell)) === null) missing.push(cell);
+    if ((await cacheManager.read(cell)) === null) missing.push(cell);
   }
   return missing;
 }
@@ -61,7 +63,7 @@ async function missingCells(cells: Boundary[]): Promise<Boundary[]> {
  * 全セルを取得する。
  *
  * 取得は `requireOSMData` に任せるので、1 クエリにまとめる判断は本番と共有する。
- * 失敗したときだけ取り直し、キャッシュに残ったセルは次の取り直しで `readCache` が飛ばす。
+ * 失敗したときだけ取り直し、キャッシュに残ったセルは次の取り直しで `read` が飛ばす。
  */
 async function fetchFixture(cells: Boundary[]): Promise<void> {
   for (let attempt = 1; ; attempt++) {

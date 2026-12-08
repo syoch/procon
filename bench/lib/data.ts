@@ -10,7 +10,7 @@ import { clone } from "./harness";
  *
  * `scripts/fetch-fixture.ts` が `OSM_CACHE_DIR` に書き込むので、セルファイル名も
  * `fs-cache-manager` の `{minLat}-{minLng}-{maxLat}-{maxLng}.json` と同じ形式になる。
- * `cache-read` シナリオはこのセルを実際に `readCache` する。
+ * `cache-read` シナリオはこのセルを実際に `read` する。
  */
 function cacheDir(): string {
   const dir = process.env.OSM_CACHE_DIR;
@@ -41,7 +41,7 @@ export type FixtureStats = {
 
 let cached: FixtureStats | undefined;
 
-/** `readCache` が読めるセルファイル名（昇順） */
+/** `read` が読めるセルファイル名（昇順） */
 export function listFixtureCells(): string[] {
   return readdirSync(cacheDir())
     .filter((file) => CELL_FILE_PATTERN.test(file))

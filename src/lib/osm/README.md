@@ -42,10 +42,13 @@ Overpass はエラーを HTTP status で伝えず、`remark` として返す（s
 
 このクエリは `out` 文が 2 つあるので、`out body` で way が写出された後に
 `>` や 2 つ目の `out` が timeout / OOM になると、要素が一部だけ入ったまま
-`remark` が付く。実測でも `ways=7008 / nodes=0` + `remark` のような応答が得られる。
+`remark` が付く。
+実測でも `ways=7008 / nodes=0` + `remark` のような応答が得られる。
 
 これを返すと欠けたデータがキャッシュに保存され、TTL が解けて不完全な地図が
-TTL の間使われる。失敗として扱うのはこのため。応答全体に対する例外なので、
+TTL の間使われる。
+失敗として扱うのはこのため。
+応答全体に対する例外なので、
 セル単位のカウントにはしない。
 
 ## 自前 Overpass への振り分け
@@ -82,7 +85,7 @@ TTL の間使われる。失敗として扱うのはこのため。応答全体�
 
 ## 一時ファイル
 
-`saveCache` は `{base}-tmp.{pid}.{seq}.json` に書いてから `rename` することで、 atomic に更新する。
+`save` は `{base}-tmp.{pid}.{seq}.json` に書いてから `rename` することで、 atomic に更新する。
 プロセスが `rename` 前に死ぬ（SIGKILL / OOM）と一時ファイルが残る。
 更新ジョブの冒頭で **1 時間以上古いものだけ**削除する（削除件数は journal に出る）。
 `my-important-tmp.backup.json` のような無関係なファイルは消さない。
@@ -115,13 +118,13 @@ graph
         requiredMapData["requiredMapData (OSMData)"]
         cachedMapData["cachedMapData (OSMData[])"]
 
-        dividedBoundaries --readCache--> cacheReadResult
+        dividedBoundaries --read--> cacheReadResult
 
         cacheReadResult --if NoCacheAvailable--> boundariesToGet
         cacheReadResult --if OSMData--> cachedMapData
         boundariesToGet --simplifyBoundaries--> boundariesToQuery
         boundariesToQuery --require--> requiredMapData
-        requiredMapData --saveCache--> Void00000["void"]
+        requiredMapData --save--> Void00000["void"]
         cachedMapData --> MergedOSMData
         requiredMapData --> MergedOSMData
     end
@@ -131,7 +134,7 @@ graph
     subgraph refreshExpiredOSMCache ["refreshExpiredOSMCache (定期更新)"]
         CachedCells["listCachedOSMCells (mtime)"]
         Expired["expired (TTL 超過)"]
-        Saved["saveCache (空でも保存)"]
+        Saved["save (空でも保存)"]
         CachedCells --> Expired
         Expired --1クエリ--> Saved
     end

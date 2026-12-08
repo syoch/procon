@@ -355,7 +355,7 @@ test("2 回続けて走らせると 2 回目は expired: 0 で Overpass に問�
   // 保存後は mtime が更新されるので、次回は更新対象にならない
   const afterSave = Date.now();
   const second = await refreshExpiredOSMCache(
-    async () => [{ bound: cell(0, 0), fetchedAt: afterSave }],
+    async () => [{ query: cell(0, 0), fetchedAt: afterSave }],
     fetchOSM,
     vi.fn(),
     { now: afterSave, ttlMs: 30 * DAY },
@@ -429,7 +429,7 @@ test("1 回に処理する失効セルは上限までで、残りは次回に回
 });
 
 
-test("完全にカバレッジ内の失効セルは saveCache しない (自前の結果はキャッシュしない方針)", async () => {
+test("完全にカバレッジ内の失効セルは save しない (自前の結果はキャッシュしない方針)", async () => {
   env.OSM_SELF_HOSTED_ENDPOINT = "http://127.0.0.1:3001/api/interpreter";
   // cell(0,0) を完全に含む
   env.OSM_SELF_HOSTED_COVERAGE = "0,0,50,180";
@@ -453,7 +453,7 @@ test("完全にカバレッジ内の失効セルは saveCache しない (自前�
   delete env.OSM_SELF_HOSTED_COVERAGE;
 });
 
-test("カバレッジ外の失効セルは saveCache する", async () => {
+test("カバレッジ外の失効セルは save する", async () => {
   env.OSM_SELF_HOSTED_ENDPOINT = "http://127.0.0.1:3001/api/interpreter";
   // cell(0,0) を含まない
   env.OSM_SELF_HOSTED_COVERAGE = "0,0,10,10";

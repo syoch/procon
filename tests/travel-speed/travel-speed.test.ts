@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
-  hasCenterLine, parseLanes, parseMaxspeed, segmentSpeedKmh, travelTimeFactor, travelTimeSeconds, type SpeedProfile,
+  hasCenterLine, segmentSpeedKmh, travelTimeFactor, travelTimeSeconds, type SpeedProfile,
 } from "../../src/routes/api/path-find/travel_speed";
+import { parseLanes, parseMaxspeed } from "../../src/lib/osm/graph";
 import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { transformOSMMapToOSMGraph } from "../../src/lib/osm/graph";
 import { pathFind } from "../../src/routes/api/path-find/path_finder";

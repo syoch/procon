@@ -10,7 +10,7 @@ import type { Scenario, ScenarioResult } from "./types";
  * 実行されるわけではない。下の `search` 系シナリオと分けて追えるようにしている。
  *
  * 出力の重複やセル取りこぼしは、このシナリオでは検出できない。
- * 正しさの検証は `app/tests/osm-cache/split-osm-data.test.ts` の責務。
+ * 正しさの検証は `tests/osm-cache/split-osm-data.test.ts` の責務。
  */
 export const splitScenario: Scenario = {
   name: "split",

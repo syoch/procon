@@ -4,14 +4,14 @@
 
 1 回の経路探索にかかる CPU を測定項目ごとに測り、base と head の 2 回の計測を
 比較して計算量の回帰を検出する仕組み。
-計測ハーネスは `app/bench/` に置いた。
+計測ハーネスは `bench/` に置いた。
 
 - 同じランナー上で base と head を 2 回測って比べる。差分はそのまま PR の変更によるものとして読む
 - 比較の単位は測定項目 ID だけ。ハーネスの同一性は求めない
 - 校正（`lib/reference.ts`）を前置して、ランナーの負荷の変化と「本当に遅くなった」を区別する
 - 判定は終了コード 4 通り（0 / 1 / 2 / 3）で表す
 
-使い方と測定項目の読み方は [`app/bench/README.md`](../../app/bench/README.md) に書いてある。
+使い方と測定項目の読み方は [`bench/README.md`](../../bench/README.md) に書いてある。
 この文書は「なぜその方式にしたか」だけを書く。
 
 ## 同一性ゲートを廃止した
@@ -23,8 +23,8 @@
 
 ### 破綻した理由
 
-`app/bench/` は `app/src/` の実装モジュールを直接 import している（11 箇所）。
-そのため `app/src` のモジュールを移動すると、bench の import パスも追随して bench の中身が変わる。
+`bench/` は `src/` の実装モジュールを直接 import している。
+そのため `src` のモジュールを移動すると、bench の import パスも追随して bench の中身が変わる。
 
 実例として `src/lib/requestContext.ts` を `src/lib/tracing/requestContext.ts` に動かしただけで
 同一性ゲートは drift と判定し、性能比較をスキップした。
@@ -32,7 +32,7 @@
 
 ### 現在の方式
 
-比較の単位を**測定項目 ID** に置き、base は常に自分の bench で自分の `app/src` を測る。
+比較の単位を**測定項目 ID** に置き、base は常に自分の bench で自分の `src` を測る。
 base の bench が head の bench と違っても、同じ ID の測定項目同士は比較できる。
 
 ただし比較が成立するのは**両側が測定項目 ID を持つとき**である。
@@ -47,7 +47,7 @@ App@base    <-> bench/Measure@base   ->  bench 結果 ---+
 App@HEAD   <-> bench/Measure@HEAD   ->  bench 結果 ---+
 ```
 
-これで `app/src` のモジュール移動が自由になる。
+これで `src` のモジュール移動が自由になる。
 移動すると bench の import パスも追随して bench の内容が変わるが、測定項目が同じなら比較は成立する。
 
 ## 測定項目 ID を一元管理しない
@@ -56,7 +56,7 @@ App@HEAD   <-> bench/Measure@HEAD   ->  bench 結果 ---+
 ID の組み立ては `run.ts` の `stageId()` だけの 1 箇所に置く。
 
 モードを使うシナリオはモードごとに 1 個作る（`pipelineScenario(mode)`）。
-モードを使うかどうかは `Scenario.modes` の有無で分かるので、
+モードを使うかどうかは `Scenario.mode?` の有無で分かるので、
 「どのシナリオがモードを使うか」を表す表は持たない。
 
 ### 理由
@@ -77,7 +77,7 @@ base と head で共通する項目が「削除 + 追加」になる。
 - typo の検出は差分に任せる（コンパイルでは弾けない）
 - 「レジストリに無い段を測ったときのエラー」と「レジストリにある段を測り忘れたときのエラー」は無い
 
-`app/bench/ids.ts` はこの判断で削除した。
+`bench/ids.ts` はこの判断で削除した。
 
 ## base と head で共有する契約
 
@@ -96,16 +96,7 @@ base の JSON は base の版が作ったものなので、構造は base の版
 - 測定条件（`mode` / `iterations` / `warmup` / `node` / データ規模）
 
 測定条件は ID に入れない。
-ID に入れるのは**上流から渡せず、リビジョンによって変動しうる値だけ**にする。
-
-| 値 | 扱い |
-|---|---|
-| `{シナリオ}` | ID の 1 番目の成分 |
-| `{モード}` | モードを使うシナリオの ID の 2 番目の成分 |
-| `{段}` | ID の最後の成分 |
-| `iterations` / `warmup` | CLI で渡す。CI は `deploy.yml` の 1 箇所で base と head に同じ値を渡す |
-| `node` | `node-version` で CI が固定 |
-| データ規模（ノード数・辺数・経路長） | 同じ bbox の OSM キャッシュが保証する |
+ID に入れる値の一覧は [`bench/README.md`](../../bench/README.md#id-に入れるもの) の「ID に入れるもの」に置く。
 
 ### 再帰走査を持たない
 
@@ -121,13 +112,7 @@ base の JSON が別の階層でも比較できるようにする再帰走査（
 
 `compare.mjs` は exit 2 のとき、理由を `bench-compare: <理由>: <説明>` の 1 行で stderr に出す。
 CI はその 1 行で注記の等級を切り替える。
-
-| 理由 | 意味 | 注記 |
-| --- | --- | --- |
-| `contract` | base か head の出力が測定項目 ID を持たない（出力契約の過渡期） | `::notice::` |
-| `ids` | 両側に共通する測定項目 ID が無い | `::warning::` |
-| `work` | 校正の `work` が一致しない（同じ仕事をした保証が壊れている） | `::warning::` |
-| `machine` | 校正（機械の速度）が外れている | `::warning::` |
+理由と注記の対応は [`bench/README.md`](../../bench/README.md#校正が外れているときの回帰の扱い) の表に置く。
 
 `contract` だけを注記にするのは、その比較不成立が「bench の出力契約を変えた PR」でしか出ないため。
 bench の出力契約は main を merge したあとに両側とも新しい版になるので、次の PR では出ない。
@@ -154,7 +139,7 @@ bench の出力契約は main を merge したあとに両側とも新しい版�
 CI も同じ前提で `bench 自身のバグを報告する` ステップを分けており、
 job summary にも「結果 JSON の問題ではなく bench のコードの問題」と書いている。
 
-終了コードと注記の対応は [`app/bench/README.md`](../../app/bench/README.md) の
+終了コードと注記の対応は [`bench/README.md`](../../bench/README.md) の
 「ジョブの結論は 4 状態」に書いてある。
 表はそこに 1 箇所だけ置く。
 
@@ -196,7 +181,7 @@ ID をリネームすると削除 + 追加になるため、比較されない�
 
 ## 校正は測定項目 ID を持たない
 
-校正（`app/bench/lib/reference.ts`）は、アプリのコードに一切依存しない固定仕事量の整数演算を
+校正（`bench/lib/reference.ts`）は、アプリのコードに一切依存しない固定仕事量の整数演算を
 base と head の計測の直前に 1 回ずつ測る。使う仕事量は常に同じなので、
 所要時間だけが機械の速度を反映する。
 
@@ -314,7 +299,7 @@ CI の bench ジョブでは base と head の合計で +7.6s で、許容範囲
 
 ## fixture の動的取得
 
-フィクスチャは git に持たない。`app/bench/scripts/fetch-fixture.ts` が
+フィクスチャは git に持たない。`bench/scripts/fetch-fixture.ts` が
 `OSM_CACHE_DIR` に本番と同じセルファイル形式で書き出す。
 
 ### セルファイルだけを持つ
@@ -333,7 +318,7 @@ manifest（`meta.json`）は置かない。
 セルへの分割・問い合わせ・保存はすべて本番と同じ経路にする。
 `scripts/fetch-fixture.ts` は `requireOSMData` を 1 回呼ぶだけにした。
 
-`requireOSMData` は取得済みセルを `readCache` で飛ばし、
+`requireOSMData` は取得済みセルを `read` で飛ばし、
 残りを `simplifyBoundaries` で 1 クエリにまとめる。
 したがって 1 回の実行で投げるクエリは 1 本だけで、レート制限に掛かる回数を増やさない。
 
@@ -379,20 +364,15 @@ base と head は同じ復元キャッシュを見るので、比較する 2 つ
 
 ### pnpm check に bench を含める
 
-`app/bench/**` は `pnpm check`（svelte-check）の対象外だった。
-`jsconfig.json` の `include` が `.svelte-kit/tsconfig.json` の include（`src` / `tests` のみ）を使うため。
-
-bench を型検査するには `bench/**/*.ts` を `include` に足す。
-
-**include を自分で書くと `$env/dynamic/private` が 5 error になる。**
-`.svelte-kit/ambient.d.ts` / `env.d.ts` / `non-ambient.d.ts` / `.svelte-kit/types/**/$types.d.ts` /
-`vite.config.*` を失うため、列挙し直す必要がある。
+`bench/**` は `jsconfig.json` の `include` に入れて型検査の対象にしている。
+include を自分で書くと `.svelte-kit/tsconfig.json` の include は効かない。
+必要な型定義（`.svelte-kit/ambient.d.ts` / `env.d.ts` / `non-ambient.d.ts` /
+`.svelte-kit/types/**/$types.d.ts` / `vite.config.*`）を列挙し直す。
 
 ### node と pnpm は nix develop 経由
 
 flake.nix はリポジトリルートにある。
-`app/` で実行すると `path does not contain a 'flake.nix'` が出る。
-リポジトリルートから `pnpm -C app ...` とする。
+リポジトリルートで `pnpm ...` を実行する。
 
 ### worktree ごとに pnpm install が必要
 
@@ -402,6 +382,6 @@ node_modules は worktree 間で共有されない。
 base 側の checkout も `--ignore-scripts` でインストールするため、
 `svelte-kit sync` を明示的に実行する必要がある（bench が `.svelte-kit/tsconfig.json` を参照するため）。
 
-### pnpm lint は 29 errors のまま
+### pnpm lint のエラー数は未確認
 
-bench 変更前から 29 errors のままで、CI も `pnpm lint` を走らせない。
+CI は `pnpm lint` を走らせない。

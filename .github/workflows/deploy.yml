@@ -14,8 +14,8 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           version: 11.27.0
-          package_json_file: app/package.json
-          cache_dependency_path: app/pnpm-lock.yaml
+          package_json_file: package.json
+          cache_dependency_path: pnpm-lock.yaml
           cache: true
 
       - uses: actions/setup-node@v4
@@ -23,7 +23,7 @@ jobs:
           node-version: 26
 
       - name: pnpm check
-        working-directory: app
+        working-directory: .
         run: |
           pnpm install --frozen-lockfile
           pnpm check
@@ -36,8 +36,8 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           version: 11.27.0
-          package_json_file: app/package.json
-          cache_dependency_path: app/pnpm-lock.yaml
+          package_json_file: package.json
+          cache_dependency_path: pnpm-lock.yaml
           cache: true
 
       - uses: actions/setup-node@v4
@@ -45,14 +45,14 @@ jobs:
           node-version: 26
 
       - name: pnpm test
-        working-directory: app
+        working-directory: .
         run: |
           pnpm install --frozen-lockfile
           pnpm test
 
   # 1 検索にかかる時間の回帰を見るのが目的のジョブ。
   #
-  # 設計の詳細は [`app/bench/README.md`](../../app/bench/README.md) に書いてある。
+  # 設計の詳細は [`bench/README.md`](../bench/README.md) に書いてある。
   # 判断の根拠になる要点は 2 つだけ。
   #
   # 1. base と head を同じランナー上で 2 回測って比べる。
@@ -82,8 +82,8 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           version: 11.27.0
-          package_json_file: head/app/package.json
-          cache_dependency_path: head/app/pnpm-lock.yaml
+          package_json_file: head/package.json
+          cache_dependency_path: head/pnpm-lock.yaml
           cache: true
 
       - uses: actions/setup-node@v4
@@ -91,11 +91,11 @@ jobs:
           node-version: 26
 
       - name: 依存関係をインストール
-        working-directory: head/app
+        working-directory: head
         run: pnpm install --frozen-lockfile
 
       - name: base 側にも依存関係を入れる
-        working-directory: base/app
+        working-directory: base
         run: |
           pnpm install --frozen-lockfile --ignore-scripts
           # bench は jsconfig.json が extends している .svelte-kit/tsconfig.json を参照する。
@@ -111,10 +111,10 @@ jobs:
           path: ${{ env.OSM_CACHE_DIR }}
           key: bench-osm-cache-v2
 
-      # アプリのキャッシュ層（requireOSMData / cacheManager / fetchOverpassData）を通すので、
+      # アプリのキャッシュ層（requireOSMData / getCacheManager / fetchOverpassData）を通すので、
       # セルファイル名と中身の形式は本番のキャッシュと同じになる。
       - name: フィクスチャを用意する
-        working-directory: head/app
+        working-directory: head
         run: |
           set -o pipefail
           node bench/build.mjs
@@ -133,7 +133,7 @@ jobs:
       - name: base に bench があるか確認する
         id: base_has_bench
         run: |
-          if [ -f base/app/bench/compare.mjs ]; then
+          if [ -f base/bench/compare.mjs ]; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
@@ -159,7 +159,7 @@ jobs:
       - name: base を計測
         id: base_bench
         if: steps.base_has_bench.outputs.exists == 'true'
-        working-directory: base/app
+        working-directory: base
         continue-on-error: true
         run: |
           set -o pipefail
@@ -173,7 +173,7 @@ jobs:
             | tee "$RUNNER_TEMP/bench-base.txt"
 
       - name: head を計測
-        working-directory: head/app
+        working-directory: head
         run: |
           set -o pipefail
           node bench/build.mjs
@@ -190,7 +190,7 @@ jobs:
         id: cmp
         if: steps.base_has_bench.outputs.exists == 'true' && steps.base_bench.outcome == 'success'
         continue-on-error: true
-        working-directory: head/app
+        working-directory: head
         run: |
           set +e
           set -o pipefail
@@ -239,7 +239,7 @@ jobs:
               echo '> [!CAUTION]'
               echo '> base 側の計測に失敗したため、比較が成立しませんでした（ジョブは失敗します）。'
               echo
-              echo 'base は自分の bench を自分の `app/src` でビルドしています。'
+              echo 'base は自分の bench を自分の `src` でビルドしています。'
               echo 'そのため base の計測失敗は base 自身の破損か、依存関係の解決失敗を意味します。'
               echo
               echo "- base の依存関係が解決できていない"

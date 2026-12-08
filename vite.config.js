@@ -3,7 +3,8 @@ import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
-export default defineConfig({
+/** @type {import('vite').UserConfig & { test: { environment: string, include: string[] } }} */
+const config = {
 	plugins: [
 		sveltekit({
 			compilerOptions: {
@@ -40,4 +41,6 @@ export default defineConfig({
 			}
 		}
 	}
-});
+};
+
+export default defineConfig(config);

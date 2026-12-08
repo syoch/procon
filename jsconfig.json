@@ -19,8 +19,7 @@
 	//
 	// include を自分で書くと .svelte-kit/tsconfig.json の include は効かないので、
 	// そちらの項目に "../" を付けた形で列挙し直している。
-	// `bench/**/*.ts` を足したのは、測定項目 ID のレジストリ（bench/ids.ts）が
-	// 型で守られていることを `pnpm check` でも確かめるため。
+	// `bench/**/*.ts` を足して、bench の型も `pnpm check` で確かめる。
 	"include": [
 		".svelte-kit/ambient.d.ts",
 		".svelte-kit/env.d.ts",
@@ -31,9 +30,6 @@
 		"src/**/*.js",
 		"src/**/*.ts",
 		"src/**/*.svelte",
-		"test/**/*.js",
-		"test/**/*.ts",
-		"test/**/*.svelte",
 		"tests/**/*.js",
 		"tests/**/*.ts",
 		"tests/**/*.svelte",

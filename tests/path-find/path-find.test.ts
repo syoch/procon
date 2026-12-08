@@ -3,7 +3,7 @@ import { describe, expect, test, vi, it } from "vitest";
 // 地図データの取得 (キャッシュ・Overpass) はモックし、テストごとに用意した地図を返す
 let mapData: App.OSMData = { elements: [] };
 vi.mock("../../src/lib/osm", () => ({ requireOSMData: vi.fn(async () => structuredClone(mapData)) }));
-vi.mock("../../src/lib/osm/fs-cache-manager", () => ({ cacheManager: {} }));
+vi.mock("../../src/lib/osm/fs-cache-manager", () => ({ getCacheManager: vi.fn(() => ({})) }));
 vi.mock("../../src/lib/osm/osm-fetcher", () => ({ overpassFetcher: vi.fn() }));
 // 国土地理院の幅員も同様にモックし、テストごとに用意した区間を返す
 let gsiSegments: GsiRoadSegment[] = [];
@@ -16,7 +16,6 @@ vi.mock("../../src/lib/gsi", async (importOriginal) => ({
     return gsiSegments;
   }),
 }));
-vi.mock("../../src/lib/gsi/fs-cache-manager", () => ({ gsiCacheManager: {} }));
 vi.mock("../../src/lib/gsi/gsi-fetcher", () => ({ fetchGsiRoadTile: vi.fn() }));
 // PLATEAU の建物も取得だけを差し替える (既定は建物なし・整備範囲外)。requestedMeshes に要求されたメッシュと高さを記録する
 let plateauObstacles: PlateauObstacleMap = { heightM: 1.2, obstacles: [], coveredMeshes: new Set() };
@@ -28,7 +27,6 @@ vi.mock("../../src/lib/plateau", async (importOriginal) => ({
     return plateauObstacles;
   }),
 }));
-vi.mock("../../src/lib/plateau/fs-cache-manager", () => ({ plateauCacheManager: {} }));
 vi.mock("../../src/lib/plateau/plateau-fetcher", () => ({ fetchPlateauMesh: vi.fn(), isPlateauEnabled: () => true }));
 
 import { doPathFind, MAX_SNAP_DISTANCE_M } from "../../src/routes/api/path-find/pathFind";
@@ -39,7 +37,9 @@ import type { GsiRoadSegment } from "../../src/lib/gsi/parse";
 import { coordinateToMesh, VIEW_HEIGHT_M, type PlateauObstacleMap } from "../../src/lib/plateau";
 import { RequestContext } from "$lib/tracing/requestContext";
 import { getCrossingRoadName } from "../../src/routes/api/path-find/infoGraph";
-import { cacheManager } from "$lib/osm/fs-cache-manager";
+import { getCacheManager } from "$lib/osm/fs-cache-manager";
+
+const cacheManager = getCacheManager();
 
 const CELL = 0.015625;
 const node = (id: number, lat: number, lon: number): App.OSMRawNode => ({ type: "node", id, lat, lon });

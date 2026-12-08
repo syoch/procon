@@ -48,13 +48,13 @@ const SAMPLE: App.OSMData = {
 };
 
 
-test("saveCache 後にキャッシュファイルが読み出せる", async () => {
+test("save 後にキャッシュファイルが読み出せる", async () => {
   await mod.getCacheManager().save(cell(0, 0), SAMPLE);
   const read = await mod.getCacheManager().read(cell(0, 0));
   expect(read).toEqual(SAMPLE);
 });
 
-test("saveCache は書き込み後に一時ファイルを残さない", async () => {
+test("save は書き込み後に一時ファイルを残さない", async () => {
   await mod.getCacheManager().save(cell(0, 0), SAMPLE);
   const files = await readdir(cacheDir);
   expect(files).toHaveLength(1);
@@ -62,7 +62,7 @@ test("saveCache は書き込み後に一時ファイルを残さない", async (
   expect(files.some((f) => f.includes("-tmp."))).toBe(false);
 });
 
-test("saveCache は空データも保存する (その領域に道が無いのは正当な状態)", async () => {
+test("save は空データも保存する (その領域に道が無いのは正当な状態)", async () => {
   await mod.getCacheManager().save(cell(0, 0), { elements: [] });
   const files = await readdir(cacheDir);
   expect(files).toHaveLength(1);
@@ -70,7 +70,7 @@ test("saveCache は空データも保存する (その領域に道が無いの�
   expect(await mod.getCacheManager().read(cell(0, 0))).toEqual({ elements: [] });
 });
 
-test("saveCache はキャッシュディレクトリが無ければ作る", async () => {
+test("save はキャッシュディレクトリが無ければ作る", async () => {
   const nested = join(cacheDir, "deep", "path");
   process.env.TEST_OSM_CACHE_DIR = nested;
   vi.resetModules();
@@ -80,7 +80,7 @@ test("saveCache はキャッシュディレクトリが無ければ作る", asyn
 });
 
 
-test("readCache は空データもキャッシュヒットとして返す", async () => {
+test("read は空データもキャッシュヒットとして返す", async () => {
   // 空をヒットにしないと、道路のない領域は検索のたびに Overpass を問い合わせることになる
   const bound = cell(0, 0);
   const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
@@ -91,7 +91,7 @@ test("readCache は空データもキャッシュヒットとして返す", asyn
 
 // 並行 saveCache の rename は EPERM を返すことがあるが、
 // 有界リトライ (#128) で回復するので全環境で実行する
-test("saveCache を並行実行しても一時ファイルが残らない (atomic)", async () => {
+test("save を並行実行しても一時ファイルが残らない (atomic)", async () => {
   const bounds = Array.from({ length: 20 }, (_, k) => cell(k, 0));
   await Promise.all(bounds.flatMap((b) => [
     mod.getCacheManager().save(b, SAMPLE),
@@ -128,11 +128,11 @@ test.runIf(process.getuid?.() !== 0 && process.platform !== "win32")(
   },
 );
 
-test("readCache は未キャッシュなら null", async () => {
+test("read は未キャッシュなら null", async () => {
   expect(await mod.getCacheManager().read(cell(3, 3))).toBeNull();
 });
 
-test("readCache は壊れた JSON を例外にせず miss として扱う (自己修復)", async () => {
+test("read は壊れた JSON を例外にせず miss として扱う (自己修復)", async () => {
   const bound = cell(0, 0);
   const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   await writeFile(join(cacheDir, name), "{ 壊れた JSON", "utf-8");
@@ -220,7 +220,7 @@ test("保存した JSON の内容は osm-data の要素をそのまま保持す�
   expect(raw).toEqual(SAMPLE);
 });
 
-test("mkdir 済みでも saveCache が失敗しない (existsSync 分岐)", async () => {
+test("mkdir 済みでも save が失敗しない (existsSync 分岐)", async () => {
   await mkdir(cacheDir, { recursive: true });
   await mod.getCacheManager().save(cell(0, 0), SAMPLE);
   await mod.getCacheManager().save(cell(1, 1), SAMPLE);
@@ -228,7 +228,7 @@ test("mkdir 済みでも saveCache が失敗しない (existsSync 分岐)", asyn
 });
 
 
-test("readCache は形が違うデータを例外にせず miss として扱う", async () => {
+test("read は形が違うデータを例外にせず miss として扱う", async () => {
   const bound = cell(0, 0);
   const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   const broken: unknown[] = [null, 123, "str", [], {}, { elements: null }, { elements: 123 }, { elements: {} }];
@@ -270,7 +270,7 @@ test("cleanupStaleTempFiles はディレクトリが無ければ 0", async () =>
 });
 
 
-test("readCache は要素の形が壊れたデータをヒットにしない (Overpass を呼ばず 500 になるのを防ぐ)", async () => {
+test("read は要素の形が壊れたデータをヒットにしない (Overpass を呼ばず 500 になるのを防ぐ)", async () => {
   const bound = cell(0, 0);
   const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
@@ -287,7 +287,7 @@ test("readCache は要素の形が壊れたデータをヒットにしない (Ov
   warn.mockRestore();
 });
 
-test("readCache は未知の要素種別を許容する (将来の Overpass 拡張に耐える)", async () => {
+test("read は未知の要素種別を許容する (将来の Overpass 拡張に耐える)", async () => {
   const bound = cell(0, 0);
   const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   await writeFile(
@@ -298,7 +298,7 @@ test("readCache は未知の要素種別を許容する (将来の Overpass 拡�
   expect(await mod.getCacheManager().read(bound)).not.toBeNull();
 });
 
-test("cleanupStaleTempFiles は saveCache が一時ファイル名で作る形に限って削除する", async () => {
+test("cleanupStaleTempFiles は save が一時ファイル名で作る形に限って削除する", async () => {
   const old = new Date(Date.now() - 7200_000);
   const realTmp = join(cacheDir, "0-0-0.015625-0.015625-tmp.111.0.json");
   const unrelated = join(cacheDir, "my-important-tmp.backup.json");

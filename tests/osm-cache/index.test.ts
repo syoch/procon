@@ -82,7 +82,7 @@ test("requireOSMData", async () => {
   expect(fetchOSM).toHaveBeenCalledWith(QUERY_BOUNDARY);
 });
 
-test("readCache が reject しても cache スパンを記録する", async () => {
+test("read が reject しても cache スパンを記録する", async () => {
   const ctx = context();
   const failingReadCache = vi.fn().mockRejectedValue(new Error("boom"));
 

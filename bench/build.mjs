@@ -40,7 +40,7 @@ const common = {
   },
   banner: {
     js: [
-      "// 自動生成: app/bench/build.mjs が作成しています。直接編集しないでください。",
+      "// 自動生成: bench/build.mjs が作成しています。直接編集しないでください。",
       "import { createRequire as __createRequire } from 'node:module';",
       "const require = __createRequire(import.meta.url);",
     ].join("\n"),

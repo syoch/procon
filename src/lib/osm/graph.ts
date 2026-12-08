@@ -9,7 +9,7 @@ import { canTraverseBackward, canTraverseForward, flipDirection } from "$lib/uti
  * maxspeed タグの値を km/h に直す (読めない値は undefined)
  * 例: "50" → 50、"50 km/h" → 50、"30 mph" → 48.3、"none" / "signals" / "JP:urban" → undefined
  */
-function parseMaxspeed(value: unknown): number | undefined {
+export function parseMaxspeed(value: unknown): number | undefined {
   if (typeof value !== "string") return undefined;
   const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*(km\/h|kmh|kph|mph)?$/i);
   if (!match) return undefined;
@@ -19,7 +19,7 @@ function parseMaxspeed(value: unknown): number | undefined {
 }
 
 /** lanes タグの値を数に直す (読めない値は undefined) */
-function parseLanes(value: unknown): number | undefined {
+export function parseLanes(value: unknown): number | undefined {
   if (typeof value !== "string") return undefined;
   const lanes = Number(value.trim());
   return Number.isInteger(lanes) && lanes > 0 ? lanes : undefined;

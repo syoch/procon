@@ -7,8 +7,8 @@
  *   node bench/compare.mjs --base base.json --head head.json [--calibration-tolerance 0.1]
  *
  * **比較するのは測定項目 ID 単位**で、ハーネスの同一性は求めない。
- * base は自分の bench で自分の `app/src` を測るので、head がハーネスを変えていようが
- * 同じ ID の測定項目同士は比較できる。app/src のモジュールを移動しただけの PR でも
+ * base は自分の bench で自分の `src` を測るので、head がハーネスを変えていようが
+ * 同じ ID の測定項目同士は比較できる。src のモジュールを移動しただけの PR でも
  * 比較が成立する。
  *
  * 同じ ID の測定項目どうしは同じ測定対象を指し、比べるのは `median` の比だけになる。
@@ -571,7 +571,7 @@ const REASON_PREFIX = "bench-compare: ";
  *
  * 先頭ほど強く主張する。::notice:: に落とすのは contract だけなので、
  * contract は「merge すれば解決する」場合に限られる。
- * work は bench のコードを変えた PR で频繁に出るので、machine より後ろに置く。
+ * work は bench のコードを変えた PR で頻繁に出るので、machine より後ろに置く。
  * どれにも当たらない場合は unknown として扱い、CI は警告側で扱う。
  */
 const REASON_PRIORITY = ["contract", "ids", "work", "machine"];

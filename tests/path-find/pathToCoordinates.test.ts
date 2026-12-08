@@ -382,7 +382,7 @@ function osmEdge(
 	end: string,
 	direction: App.TravelDirection = "both",
 ): App.OSMEdge {
-	return { type: "OSMEdge", id, begin, end, direction, highway: "residential", width: 3, sidewalk: "both", tags: {} };
+	return { type: "OSMEdge", id, begin, end, direction, highway: "residential", width: 3, sidewalk: "both", maxspeed: null, lanes: null, tags: {} };
 }
 
 function buildSearchGraph(edgeList: App.OSMEdge[]): App.SearchGraph {

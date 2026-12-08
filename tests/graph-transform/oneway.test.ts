@@ -19,7 +19,7 @@ const COORD: Record<string, App.Coordinate> = {
 };
 
 function osmEdge(id: string, begin: string, end: string, direction: App.TravelDirection): App.OSMEdge {
-  return { type: "OSMEdge", id, begin, end, direction, highway: "residential", width: 3, sidewalk: "both", tags: {} };
+  return { type: "OSMEdge", id, begin, end, direction, highway: "residential", width: 3, sidewalk: "both", maxspeed: null, lanes: null, tags: {} };
 }
 
 function buildOSM(edgeList: App.OSMEdge[]): App.OSMGraph {
