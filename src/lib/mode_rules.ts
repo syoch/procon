@@ -13,7 +13,7 @@
 
 import type { RoadWidthLimit } from "./road_width";
 import type { ScoringProfile } from "./mode_scoring";
-import type { SpeedProfile } from "./travel_speed";
+import type { SpeedProfile } from "../routes/api/path-find/travel_speed";
 
 export type ModeId = "walk" | "bicycle" | "car" | "motorcycle" | "truck";
 

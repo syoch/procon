@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { CrossConvert } from "../src/lib/cross_transform";
 import { fold2DegreeEdges } from "../src/lib/fold2degree";
 import { transformOSMMapToOSMGraph } from "../src/lib/osm/graph";
-import { pathFind } from "../src/lib/path_finder";
+import { pathFind } from "../src/routes/api/path-find/path_finder";
 import { largestComponentEdges } from "../src/lib/utils/graph";
 import { transientSplit } from "../src/lib/transient-split";
 import {
@@ -328,14 +328,14 @@ const meters = (value: number) => `${Math.round(value)}m`;
 function printTable(results: SearchResult[], options: Options) {
   console.log(
     `  ${"mode".padEnd(22)}${"distance".padStart(10)}${"ways".padStart(8)}` +
-      `${"crossings".padStart(11)}${"width".padStart(9)}${"agreement".padStart(11)}${"passes".padStart(8)}`,
+    `${"crossings".padStart(11)}${"width".padStart(9)}${"agreement".padStart(11)}${"passes".padStart(8)}`,
   );
   for (const result of results) {
     const label = `${result.mode} (${MODE_PROFILES[result.mode].name})`;
     if (!result.found) {
       console.log(
         `  ${label.padEnd(22)}${"-".padStart(10)}${"-".padStart(8)}${"-".padStart(11)}` +
-          `${"-".padStart(9)}${"-".padStart(11)}${"-".padStart(8)}   ${result.reason}: ${result.message}`,
+        `${"-".padStart(9)}${"-".padStart(11)}${"-".padStart(8)}   ${result.reason}: ${result.message}`,
       );
       continue;
     }
@@ -346,11 +346,11 @@ function printTable(results: SearchResult[], options: Options) {
         : agreement(result.wayIds, reference.wayIds);
     console.log(
       `  ${label.padEnd(22)}${meters(result.distance).padStart(10)}${String(result.wayIds.length).padStart(8)}` +
-        `${String(result.intersections).padStart(11)}` +
-        `${(result.widthCoverage?.ratio === null || result.widthCoverage === undefined
-          ? "-"
-          : ratio(result.widthCoverage.ratio)).padStart(9)}` +
-        `${ratio(agree).padStart(11)}${String(result.gsiPasses).padStart(8)}`,
+      `${String(result.intersections).padStart(11)}` +
+      `${(result.widthCoverage?.ratio === null || result.widthCoverage === undefined
+        ? "-"
+        : ratio(result.widthCoverage.ratio)).padStart(9)}` +
+      `${ratio(agree).padStart(11)}${String(result.gsiPasses).padStart(8)}`,
     );
   }
 }
@@ -369,7 +369,7 @@ async function main() {
     if (!inside(c)) {
       throw new Error(
         `${label} ${c.lat},${c.lng} はフィクスチャの範囲 (${boundary.minLat}-${boundary.maxLat}, ` +
-          `${boundary.minLng}-${boundary.maxLng}) の外です`,
+        `${boundary.minLng}-${boundary.maxLng}) の外です`,
       );
     }
   }

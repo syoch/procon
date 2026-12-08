@@ -3,28 +3,45 @@
  * @brief Overpass API の返答を OSM Graph へ変換する
  */
 
-import { canTraverseBackward, canTraverseForward, flipDirection } from "../utils/direction";
-import { parseLanes, parseMaxspeed } from "../travel_speed";
+import { canTraverseBackward, canTraverseForward, flipDirection } from "$lib/utils/direction";
+
+/**
+ * maxspeed タグの値を km/h に直す (読めない値は undefined)
+ * 例: "50" → 50、"50 km/h" → 50、"30 mph" → 48.3、"none" / "signals" / "JP:urban" → undefined
+ */
+function parseMaxspeed(value: unknown): number | undefined {
+  if (typeof value !== "string") return undefined;
+  const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*(km\/h|kmh|kph|mph)?$/i);
+  if (!match) return undefined;
+  const speed = Number(match[1]);
+  if (!(speed > 0)) return undefined;
+  return match[2]?.toLowerCase() === "mph" ? speed * 1.609344 : speed;
+}
+
+/** lanes タグの値を数に直す (読めない値は undefined) */
+function parseLanes(value: unknown): number | undefined {
+  if (typeof value !== "string") return undefined;
+  const lanes = Number(value.trim());
+  return Number.isInteger(lanes) && lanes > 0 ? lanes : undefined;
+}
 
 /**
  * @brief OSM の返答情報を OSMGraph 型へ変換する
- * @param {App.OSMData} osmMap
  */
-export function transformOSMMapToOSMGraph(osmMap) {
+export function transformOSMMapToOSMGraph(osmMap: App.OSMData) {
   const { rawNodes, rawWays } = splitElements(osmMap);
   return buildGraphFromWays(rawNodes, rawWays);
 }
 
 /**
  * @brief Overpass のレスポンス要素を node / way に分類する
- * @param {{elements: Array<any>}} data
- * @returns {{ rawNodes: {[id:string]: {lat:number, lng:number}}, rawWays: Array<any> }}
  */
-function splitElements(data) {
-  /** @type {{[id:string]: {lat:number, lng:number}}} */
-  const rawNodes = {};
-  /** @type {Array<any>} */
-  const rawWays = [];
+function splitElements(data: { elements: Array<any> }): {
+  rawNodes: { [id: string]: { lat: number, lng: number } },
+  rawWays: Array<any>
+} {
+  const rawNodes: { [id: string]: { lat: number, lng: number } } = {};
+  const rawWays: Array<any> = [];
 
   for (const el of data.elements) {
     if (el.type === "node") {
@@ -42,10 +59,8 @@ function splitElements(data) {
  *
  * way のノード順を begin → end とし、oneway=yes なら forward、oneway=-1 なら backward とする。
  * ラウンドアバウト(junction=roundabout) と motorway 系はタグ省略時も一方通行とみなす。
- * @param {{[key: string]: string | undefined}} tags
- * @returns {App.TravelDirection}
  */
-function resolveDirection(tags) {
+function resolveDirection(tags: Record<string, string | undefined>): App.TravelDirection {
   const oneway = (tags.oneway ?? "").toLowerCase();
   if (oneway === "-1" || oneway === "reverse") return "backward";
   if (oneway === "yes" || oneway === "true" || oneway === "1") return "forward";
@@ -67,12 +82,9 @@ const HIGHWAY_RANK = [
 
 /**
  * @brief 多重辺の highway 種別を合成する (強い方の種別を採る)
- * @param {string} a
- * @param {string} b
- * @returns {string}
  */
-function mergeHighway(a, b) {
-  const rank = (/** @type {string} */ h) => {
+function mergeHighway(a: string, b: string): string {
+  const rank = (h: string) => {
     const i = HIGHWAY_RANK.indexOf(h);
     return i === -1 ? HIGHWAY_RANK.length : i;
   };
@@ -83,40 +95,35 @@ function mergeHighway(a, b) {
 
 /**
  * @brief 多重辺の幅員を合成する (分かっている方の大きい値を採る)
- * @param {number | null} a
- * @param {number | null} b
- * @returns {number | null}
  */
-function mergeWidth(a, b) {
-  if (a === null || a === undefined) return b ?? null;
-  if (b === null || b === undefined) return a;
+function mergeWidth(a: number | null, b: number | null): number | null {
+  if (a === null) return b ?? null;
+  if (b === null) return a;
   return Math.max(a, b);
 }
 
 /**
  * @brief 多重辺の数値のタグ (maxspeed / lanes) を合成する (分かっている方の大きい値を採る)
- * @param {number | null | undefined} a
- * @param {number | null | undefined} b
- * @returns {number | null}
  */
-function mergeMax(a, b) {
-  if (a === null || a === undefined) return b ?? null;
-  if (b === null || b === undefined) return a;
+function mergeMax(a: number | null, b: number | null): number | null {
+  if (a === null) return b ?? null;
+  if (b === null) return a;
   return Math.max(a, b);
 }
 
 /**
  * @brief 多重辺の歩道情報を合成する (歩道がある方を優先し、左右が揃えば両側とする)
- * @param {string | null} a
- * @param {string | null} b
- * @returns {string | null}
  */
-function mergeSidewalk(a, b) {
+function mergeSidewalk(a: string | null, b: string | null): string | null {
   if (a === b) return a;
   const values = new Set([a, b]);
   if (values.has("both") || (values.has("left") && values.has("right"))) return "both";
-  const rank = (/** @type {string | null} */ s) =>
-    s === "separate" ? 4 : s === "left" || s === "right" || s === "yes" ? 3 : s === "no" || s === "none" ? 2 : s ? 1 : 0;
+  const rank = (s: string | null) =>
+    s === "separate" ? 4
+      : s === "left" || s === "right" || s === "yes" ? 3
+        : s === "no" || s === "none" ? 2
+          : s ? 1
+            : 0;
   if (rank(a) !== rank(b)) return rank(a) > rank(b) ? a : b;
   return (a ?? "") <= (b ?? "") ? a : b;
 }
@@ -127,26 +134,17 @@ function mergeSidewalk(a, b) {
  * 交差点判定・セグメント化(次数によるノードの分類や、交差点間の座標列の畳み込み)は
  * ここでは行わない。それは crossTransform(cross_transform.js)以降の責務であり、
  * ここでは各wayの隣接ノードペアをそのまま1本の OSMEdge として展開するだけに留める。
- * @param {{[id:string]: {lat:number, lng:number}}} rawNodes
- * @param {Array<any>} rawWays
- * @returns {App.OSMGraph}
  */
-function buildGraphFromWays(rawNodes, rawWays) {
-  /** @type {{[id:string]: App.MapNode}} */
-  const nodes = {};
-  /** @type {{[id:string]: App.OSMEdge}} */
-  const edges = {};
+function buildGraphFromWays(rawNodes: { [id: string]: { lat: number, lng: number } }, rawWays: Array<any>): App.OSMGraph {
+  const nodes: Record<string, App.MapNode> = {};
+  const edges: Record<string, App.OSMEdge> = {};
   // 同じ 2 ノード間のエッジ (多重辺) を 1 本にまとめるための索引 ("小さいID|大きいID" -> edgeId)
   // way が同じ区間を往復する場合 (a→b→a) や、別の way が同じ区間を重ねて通る場合に多重辺ができ、
   // 交差点変換 (CrossConvert) で同じ ID のノードが二重に作られてしまうため
   /** @type {Map<string, string>} */
   const pairIndex = new Map();
 
-  /**
-   * @param {string} rawId
-   * @returns {App.MapNode | null}
-   */
-  const ensureMapNode = (rawId) => {
+  const ensureMapNode = (rawId: string): App.MapNode | null => {
     if (!rawNodes[rawId]) return null;
     if (!nodes[rawId]) {
       /** @type {App.MapNode} */
@@ -212,8 +210,7 @@ function buildGraphFromWays(rawNodes, rawWays) {
       const edgeId = `${wayId}_${i}`;
       pairIndex.set(pairKey, edgeId);
 
-      /** @type {App.OSMEdge} */
-      const edge = {
+      const edge: App.OSMEdge = {
         type: "OSMEdge",
         id: edgeId,
         begin: beginId,

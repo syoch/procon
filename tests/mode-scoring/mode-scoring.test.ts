@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { scoreMix, scoreWidth, SCORING_PROFILES } from "../../src/lib/mode_scoring";
 import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { CalculateCost } from "../../src/lib/cost_calculator";
-import { pathFind } from "../../src/lib/path_finder";
+import { pathFind } from "../../src/routes/api/path-find/path_finder";
 
 const { walk, bicycle, car, truck } = SCORING_PROFILES;
 

@@ -1,3 +1,19 @@
+function osmEdge(id: string, begin_id: string, end_id: string): App.OSMEdge {
+  return {
+    type: "OSMEdge",
+    id,
+    begin: begin_id,
+    end: end_id,
+    highway: "residential",
+    sidewalk: "both",
+    width: 3.0,
+    tags: {},
+    direction: "both",
+    lanes: null,
+    maxspeed: null,
+  };
+}
+
 export const debugMapOSMMap: App.OSMGraph = {
   nodes: {
     node1: { type: "MapNode", id: "node1", coordinate: { lat: 0, lng: 0, }, edges: ["edge1", "edge3"], },
@@ -11,16 +27,16 @@ export const debugMapOSMMap: App.OSMGraph = {
     node9: { type: "MapNode", id: "node9", coordinate: { lat: -0.002, lng: 0.002, }, edges: ["edge8", "edge9"], },
   },
   edges: {
-    edge1: { type: "OSMEdge", id: "edge1", begin: "node1", end: "node2", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge2: { type: "OSMEdge", id: "edge2", begin: "node2", end: "node3", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge3: { type: "OSMEdge", id: "edge3", begin: "node1", end: "node4", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge4: { type: "OSMEdge", id: "edge4", begin: "node3", end: "node5", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge5: { type: "OSMEdge", id: "edge5", begin: "node6", end: "node3", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge6: { type: "OSMEdge", id: "edge6", begin: "node7", end: "node4", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge7: { type: "OSMEdge", id: "edge7", begin: "node8", end: "node7", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge8: { type: "OSMEdge", id: "edge8", begin: "node9", end: "node8", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge9: { type: "OSMEdge", id: "edge9", begin: "node9", end: "node6", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge10: { type: "OSMEdge", id: "edge10", begin: "node5", end: "node8", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
+    edge1: osmEdge("edge1", "node1", "node2"),
+    edge2: osmEdge("edge2", "node2", "node3"),
+    edge3: osmEdge("edge3", "node1", "node4"),
+    edge4: osmEdge("edge4", "node3", "node5"),
+    edge5: osmEdge("edge5", "node6", "node3"),
+    edge6: osmEdge("edge6", "node7", "node4"),
+    edge7: osmEdge("edge7", "node8", "node7"),
+    edge8: osmEdge("edge8", "node9", "node8"),
+    edge9: osmEdge("edge9", "node9", "node6"),
+    edge10: osmEdge("edge10", "node5", "node8"),
   },
 };
 
@@ -41,16 +57,16 @@ export const debugMapCCMap: App.CrossConvertedGraph = {
     node8_9: { type: "MapVCrossNode", id: "node8_9", coordinate: { lat: -0.002, lng: 0.0015, }, edges: ["edge8", "node8_95", "node8_79"], group_nodes: ["node8_5", "node8_7", "node8_9"] },
   },
   edges: {
-    edge1: { type: "OSMEdge", id: "edge1", begin: "node1", end: "node2", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge2: { type: "OSMEdge", id: "edge2", begin: "node2", end: "node3_2", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge3: { type: "OSMEdge", id: "edge3", begin: "node1", end: "node4", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge4: { type: "OSMEdge", id: "edge4", begin: "node3_5", end: "node5", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge5: { type: "OSMEdge", id: "edge5", begin: "node6", end: "node3_6", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge6: { type: "OSMEdge", id: "edge6", begin: "node7", end: "node4", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge9: { type: "OSMEdge", id: "edge9", begin: "node9", end: "node6", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge7: { type: "OSMEdge", id: "edge7", begin: "node8_7", end: "node7", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge8: { type: "OSMEdge", id: "edge8", begin: "node9", end: "node8_9", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
-    edge10: { type: "OSMEdge", id: "edge10", begin: "node5", end: "node8_5", highway: "residential", sidewalk: "both", width: 3.0, tags: {}, direction: "both", },
+    edge1: osmEdge("edge1", "node1", "node2"),
+    edge2: osmEdge("edge2", "node2", "node3_2"),
+    edge3: osmEdge("edge3", "node1", "node4"),
+    edge4: osmEdge("edge4", "node3_5", "node5"),
+    edge5: osmEdge("edge5", "node6", "node3_6"),
+    edge6: osmEdge("edge6", "node7", "node4"),
+    edge9: osmEdge("edge9", "node9", "node6"),
+    edge7: osmEdge("edge7", "node8_7", "node7"),
+    edge8: osmEdge("edge8", "node9", "node8_9"),
+    edge10: osmEdge("edge10", "node5", "node8_5"),
     node3_25: { type: "MapVCrossEdge", id: "node3_25", begin: "node3_2", end: "node3_5", view_score: 1, direction: "both" },
     node3_56: { type: "MapVCrossEdge", id: "node3_56", begin: "node3_5", end: "node3_6", view_score: 1, direction: "both" },
     node3_62: { type: "MapVCrossEdge", id: "node3_62", begin: "node3_6", end: "node3_2", view_score: 1, direction: "both" },

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { isAccessible, parseDimension, resolveModeOneway } from "../../src/lib/mode_rules";
 import { trimOSMDataByMode } from "../../src/lib/osm/osm-data";
-import { pathFind } from "../../src/lib/path_finder";
+import { pathFind } from "../../src/routes/api/path-find/path_finder";
 
 const { walk, bicycle, car, motorcycle, truck } = MODE_PROFILES;
 

@@ -23,7 +23,7 @@
  * - 大型トラックの高速道路の最高速度 90 km/h (2024-04-01、トレーラーは対象外)
  */
 
-import { isKnownWidth } from "./road_width";
+import { isKnownWidth } from "../../../lib/road_width";
 
 export type SpeedProfile =
   /** 速度が一定のモード (徒歩・自転車)。経路のコストは距離のまま */
@@ -60,26 +60,6 @@ export type SpeedSegment = {
   maxspeed?: number | null;
   lanes?: number | null;
 };
-
-/**
- * maxspeed タグの値を km/h に直す (読めない値は undefined)
- * 例: "50" → 50、"50 km/h" → 50、"30 mph" → 48.3、"none" / "signals" / "JP:urban" → undefined
- */
-export function parseMaxspeed(value: unknown): number | undefined {
-  if (typeof value !== "string") return undefined;
-  const match = value.trim().match(/^(\d+(?:\.\d+)?)\s*(km\/h|kmh|kph|mph)?$/i);
-  if (!match) return undefined;
-  const speed = Number(match[1]);
-  if (!(speed > 0)) return undefined;
-  return match[2]?.toLowerCase() === "mph" ? speed * 1.609344 : speed;
-}
-
-/** lanes タグの値を数に直す (読めない値は undefined) */
-export function parseLanes(value: unknown): number | undefined {
-  if (typeof value !== "string") return undefined;
-  const lanes = Number(value.trim());
-  return Number.isInteger(lanes) && lanes > 0 ? lanes : undefined;
-}
 
 /** 中央線などがある道とみなすか (推定) */
 export function hasCenterLine(segment: SpeedSegment): boolean {

@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { CrossConvert } from "../../src/lib/cross_transform";
 import { fold2DegreeEdges } from "../../src/lib/fold2degree";
-import { pathFind } from "../../src/lib/path_finder";
+import { pathFind } from "../../src/routes/api/path-find/path_finder";
 import { canTraverseBackward, canTraverseForward } from "../../src/lib/utils/direction";
 
 // Node 上では leaflet が window を要求するため、距離計算だけのスタブに差し替える

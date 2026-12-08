@@ -1,10 +1,10 @@
-import { CalculateCost } from "./cost_calculator";
-import { canTraverseBackward, canTraverseForward } from "./utils/direction";
-import { distanceOf } from "./utils/haversine";
-import { isKnownWidth } from "./road_width";
-import type { ScoringProfile } from "./mode_scoring";
+import { CalculateCost } from "../../../lib/cost_calculator";
+import { canTraverseBackward, canTraverseForward } from "../../../lib/utils/direction";
+import { distanceOf } from "../../../lib/utils/haversine";
+import { isKnownWidth } from "../../../lib/road_width";
+import type { ScoringProfile } from "../../../lib/mode_scoring";
 import { travelTimeFactor, type SpeedProfile } from "./travel_speed";
-import { PriorityQueue } from "./utils/priorityQueue";
+import { PriorityQueue } from "../../../lib/utils/priorityQueue";
 
 /**
  * エッジの長さ [m]。highwayCostFactor を指定した場合は、幅が分からない区間に highway 種別の倍率を掛けた「実質的な長さ」を返す

@@ -3,7 +3,7 @@ import { fold2DegreeEdges } from "../../src/lib/fold2degree";
 import { largestComponentEdges } from "../../src/lib/utils/graph";
 import { transformOSMMapToOSMGraph } from "../../src/lib/osm/graph";
 import { transientSplit } from "../../src/lib/transient-split";
-import { pathFind } from "../../src/lib/path_finder";
+import { pathFind } from "../../src/routes/api/path-find/path_finder";
 import { collectRoadJunctions, detectSharpTurnsOnPath } from "../../src/lib/sharp_turn";
 import { measureSegmentsWidthCoverage } from "../../src/lib/road_width";
 import { MODE_PROFILES } from "../../src/lib/mode_profiles";
@@ -113,10 +113,10 @@ export function pipelineScenario(mode: ModeId): Scenario {
           profile.sharpTurnMinRadius === undefined || path.length === 0
             ? 0
             : detectSharpTurnsOnPath(searchGraph, path, beginNode, {
-                minRadius: profile.sharpTurnMinRadius,
-                junctions,
-                bounds: boundary,
-              }).length;
+              minRadius: profile.sharpTurnMinRadius,
+              junctions,
+              bounds: boundary,
+            }).length;
         recorder.mark("detectSharpTurnsOnPath");
 
         const segments = path.flatMap((edgeId) =>
@@ -151,7 +151,7 @@ export function pipelineScenario(mode: ModeId): Scenario {
         info,
       };
     },
-    };
+  };
 }
 
 function buildSearchGraph(osmData: App.OSMData): App.SearchGraph {

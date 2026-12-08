@@ -365,70 +365,70 @@ test("経路の終端ノードの座標が欠落しない", () => {
 
 import { CrossConvert } from "../../src/lib/cross_transform";
 import { fold2DegreeEdges } from "../../src/lib/fold2degree";
-import { pathFind } from "../../src/lib/path_finder";
+import { pathFind } from "../../src/routes/api/path-find/path_finder";
 
 const INTEGRATION_COORD: Record<string, App.Coordinate> = {
-  // 一列に並んだ 3 点（P=0, Q=1, R=2）と、そこから伸びる 2 点
-  P: { lat: 0, lng: 0 },
-  Q: { lat: 0, lng: 0.001 },
-  R: { lat: 0, lng: 0.002 },
-  U: { lat: 0.001, lng: 0.0005 },
-  D: { lat: -0.001, lng: 0.0005 },
+	// 一列に並んだ 3 点（P=0, Q=1, R=2）と、そこから伸びる 2 点
+	P: { lat: 0, lng: 0 },
+	Q: { lat: 0, lng: 0.001 },
+	R: { lat: 0, lng: 0.002 },
+	U: { lat: 0.001, lng: 0.0005 },
+	D: { lat: -0.001, lng: 0.0005 },
 };
 
 function osmEdge(
-  id: string,
-  begin: string,
-  end: string,
-  direction: App.TravelDirection = "both",
+	id: string,
+	begin: string,
+	end: string,
+	direction: App.TravelDirection = "both",
 ): App.OSMEdge {
-  return { type: "OSMEdge", id, begin, end, direction, highway: "residential", width: 3, sidewalk: "both", tags: {} };
+	return { type: "OSMEdge", id, begin, end, direction, highway: "residential", width: 3, sidewalk: "both", tags: {} };
 }
 
 function buildSearchGraph(edgeList: App.OSMEdge[]): App.SearchGraph {
-  const nodes: { [key: App.NodeId]: App.MapNode } = {};
-  const edges: { [key: App.EdgeId]: App.OSMEdge } = {};
-  for (const e of edgeList) {
-    edges[e.id] = e;
-    for (const nid of [e.begin, e.end]) {
-      if (!nodes[nid]) {
-        nodes[nid] = { type: "MapNode", id: nid, coordinate: INTEGRATION_COORD[nid], edges: [] };
-      }
-      nodes[nid].edges.push(e.id);
-    }
-  }
-  const cc = CrossConvert({ nodes, edges });
-  if (cc instanceof Error) throw cc;
-  const sg = fold2DegreeEdges(cc);
-  if (sg instanceof Error) throw sg;
-  return sg;
+	const nodes: { [key: App.NodeId]: App.MapNode } = {};
+	const edges: { [key: App.EdgeId]: App.OSMEdge } = {};
+	for (const e of edgeList) {
+		edges[e.id] = e;
+		for (const nid of [e.begin, e.end]) {
+			if (!nodes[nid]) {
+				nodes[nid] = { type: "MapNode", id: nid, coordinate: INTEGRATION_COORD[nid], edges: [] };
+			}
+			nodes[nid].edges.push(e.id);
+		}
+	}
+	const cc = CrossConvert({ nodes, edges });
+	if (cc instanceof Error) throw cc;
+	const sg = fold2DegreeEdges(cc);
+	if (sg instanceof Error) throw sg;
+	return sg;
 }
 
 const PARAMS: App.SearchParameters = {
-  lambda: 1,
-  mix_score_weight: 0,
-  view_score_weight: 0,
-  width_score_weight: 0,
+	lambda: 1,
+	mix_score_weight: 0,
+	view_score_weight: 0,
+	width_score_weight: 0,
 };
 
 /** 平距離の近似（m）。連続性の上限判定にのみ使う。 */
 function approxMeters(a: App.Coordinate, b: App.Coordinate): number {
-  return Math.hypot(a.lat - b.lat, a.lng - b.lng) * 111320;
+	return Math.hypot(a.lat - b.lat, a.lng - b.lng) * 111320;
 }
 
 /** グラフ中で 1 本のエッジが移動する最大距離 */
 function maxEdgeLengthMeters(g: App.SearchGraph): number {
-  let max = 0;
-  for (const e of Object.values(g.edges)) {
-    if (e.type === "MapVCrossEdge") {
-      max = Math.max(max, approxMeters(g.nodes[e.begin].coordinate, g.nodes[e.end].coordinate));
-    } else {
-      for (const seg of e.segments) {
-        max = Math.max(max, approxMeters(seg.begin_coordinate, seg.end_coordinate));
-      }
-    }
-  }
-  return max;
+	let max = 0;
+	for (const e of Object.values(g.edges)) {
+		if (e.type === "MapVCrossEdge") {
+			max = Math.max(max, approxMeters(g.nodes[e.begin].coordinate, g.nodes[e.end].coordinate));
+		} else {
+			for (const seg of e.segments) {
+				max = Math.max(max, approxMeters(seg.begin_coordinate, seg.end_coordinate));
+			}
+		}
+	}
+	return max;
 }
 
 /**
@@ -436,103 +436,103 @@ function maxEdgeLengthMeters(g: App.SearchGraph): number {
  * 点が欠落したり重複したりするとその場で失敗する。
  */
 function assertPointCount(
-  points: App.Coordinate[],
-  edgeIds: App.EdgeId[],
-  g: App.SearchGraph,
+	points: App.Coordinate[],
+	edgeIds: App.EdgeId[],
+	g: App.SearchGraph,
 ) {
-  const expected = edgeIds.reduce((sum, id) => {
-    const e = g.edges[id];
-    return sum + (e.type === "MapVCrossEdge" ? 1 : e.segments.length);
-  }, 1);
-  expect(points).toHaveLength(expected);
+	const expected = edgeIds.reduce((sum, id) => {
+		const e = g.edges[id];
+		return sum + (e.type === "MapVCrossEdge" ? 1 : e.segments.length);
+	}, 1);
+	expect(points).toHaveLength(expected);
 }
 
 /** 隣り合う点の距離が 1 エッジ分の長さを超えないこと（点の飛ばし・逆行の検出） */
 function assertContinuous(points: App.Coordinate[], g: App.SearchGraph) {
-  const limit = maxEdgeLengthMeters(g) + 1; // 丸めの余裕
-  for (let i = 1; i < points.length; i++) {
-    expect(
-      approxMeters(points[i - 1], points[i]),
-      `点 ${i - 1} -> ${i} が 1 エッジ分 (${Math.round(limit)}m) を超えて飛んでいる`,
-    ).toBeLessThanOrEqual(limit);
-  }
+	const limit = maxEdgeLengthMeters(g) + 1; // 丸めの余裕
+	for (let i = 1; i < points.length; i++) {
+		expect(
+			approxMeters(points[i - 1], points[i]),
+			`点 ${i - 1} -> ${i} が 1 エッジ分 (${Math.round(limit)}m) を超えて飛んでいる`,
+		).toBeLessThanOrEqual(limit);
+	}
 }
 
 test("統合: 一直鎖を順方向に進むと連続した polyline になる", () => {
-  const g = buildSearchGraph([osmEdge("PQ", "P", "Q"), osmEdge("QR", "Q", "R")]);
-  const edgeIds = pathFind(g, PARAMS, ["P"], ["R"]);
-  expect(edgeIds.length).toBeGreaterThan(0);
-  const points = pathToCoordinates(g, edgeIds, "P");
-  assertPointCount(points, edgeIds, g);
-  assertContinuous(points, g);
-  expect(points[0]).toEqual(g.nodes["P"].coordinate);
-  expect(points[points.length - 1]).toEqual(g.nodes["R"].coordinate);
+	const g = buildSearchGraph([osmEdge("PQ", "P", "Q"), osmEdge("QR", "Q", "R")]);
+	const edgeIds = pathFind(g, PARAMS, ["P"], ["R"]);
+	expect(edgeIds.length).toBeGreaterThan(0);
+	const points = pathToCoordinates(g, edgeIds, "P");
+	assertPointCount(points, edgeIds, g);
+	assertContinuous(points, g);
+	expect(points[0]).toEqual(g.nodes["P"].coordinate);
+	expect(points[points.length - 1]).toEqual(g.nodes["R"].coordinate);
 });
 
 test("統合: 一直鎖を逆方向に進んでも連続した polyline になる", () => {
-  const g = buildSearchGraph([osmEdge("PQ", "P", "Q"), osmEdge("QR", "Q", "R")]);
-  const edgeIds = pathFind(g, PARAMS, ["R"], ["P"]);
-  expect(edgeIds.length).toBeGreaterThan(0);
-  const points = pathToCoordinates(g, edgeIds, "R");
-  assertPointCount(points, edgeIds, g);
-  assertContinuous(points, g);
-  expect(points[0]).toEqual(g.nodes["R"].coordinate);
-  expect(points[points.length - 1]).toEqual(g.nodes["P"].coordinate);
+	const g = buildSearchGraph([osmEdge("PQ", "P", "Q"), osmEdge("QR", "Q", "R")]);
+	const edgeIds = pathFind(g, PARAMS, ["R"], ["P"]);
+	expect(edgeIds.length).toBeGreaterThan(0);
+	const points = pathToCoordinates(g, edgeIds, "R");
+	assertPointCount(points, edgeIds, g);
+	assertContinuous(points, g);
+	expect(points[0]).toEqual(g.nodes["R"].coordinate);
+	expect(points[points.length - 1]).toEqual(g.nodes["P"].coordinate);
 });
 
 test("統合: 交差点を含む経路でも連続した polyline になる", () => {
-  // Q の次数が 4 になり、交差点変換と畳み込みが実際に走る
-  const g = buildSearchGraph([
-    osmEdge("PQ", "P", "Q"),
-    osmEdge("QR", "Q", "R"),
-    osmEdge("QU", "Q", "U"),
-    osmEdge("QD", "Q", "D"),
-  ]);
-  expect(Object.values(g.edges).some((e) => e.type === "MapVCrossEdge")).toBe(true);
+	// Q の次数が 4 になり、交差点変換と畳み込みが実際に走る
+	const g = buildSearchGraph([
+		osmEdge("PQ", "P", "Q"),
+		osmEdge("QR", "Q", "R"),
+		osmEdge("QU", "Q", "U"),
+		osmEdge("QD", "Q", "D"),
+	]);
+	expect(Object.values(g.edges).some((e) => e.type === "MapVCrossEdge")).toBe(true);
 
-  const routes: [App.NodeId, App.NodeId][] = [
-    ["P", "R"], ["R", "P"], ["U", "R"], ["R", "U"], ["D", "P"], ["P", "D"],
-  ];
-  for (const [from, to] of routes) {
-    const edgeIds = pathFind(g, PARAMS, [from], [to]);
-    expect(edgeIds.length, `${from} -> ${to} の経路が見つからない`).toBeGreaterThan(0);
-    const points = pathToCoordinates(g, edgeIds, from);
-    assertPointCount(points, edgeIds, g);
-    assertContinuous(points, g);
-    expect(points[0], `${from} -> ${to} の始点が一致しない`).toEqual(g.nodes[from].coordinate);
-    expect(
-      points[points.length - 1],
-      `${from} -> ${to} の終点が一致しない`,
-    ).toEqual(g.nodes[to].coordinate);
-  }
+	const routes: [App.NodeId, App.NodeId][] = [
+		["P", "R"], ["R", "P"], ["U", "R"], ["R", "U"], ["D", "P"], ["P", "D"],
+	];
+	for (const [from, to] of routes) {
+		const edgeIds = pathFind(g, PARAMS, [from], [to]);
+		expect(edgeIds.length, `${from} -> ${to} の経路が見つからない`).toBeGreaterThan(0);
+		const points = pathToCoordinates(g, edgeIds, from);
+		assertPointCount(points, edgeIds, g);
+		assertContinuous(points, g);
+		expect(points[0], `${from} -> ${to} の始点が一致しない`).toEqual(g.nodes[from].coordinate);
+		expect(
+			points[points.length - 1],
+			`${from} -> ${to} の終点が一致しない`,
+		).toEqual(g.nodes[to].coordinate);
+	}
 });
 
 test("統合: 交差点では入口と出口が別ノードになるため座標が重複する（仕様）", () => {
-  // CrossConvert が分岐点 Q を Q_P / Q_R / Q_U / Q_D に展開する。
-  // 各ノードは同一座標を持つため、入口と出口が別ノードだと
-  // polyline 上でその座標が 2 回現れる（長さ 0 の線分）。
-  // これは SCC 表現の帰結であり、幾何学的な破綻ではない。
-  const g = buildSearchGraph([
-    osmEdge("PQ", "P", "Q"),
-    osmEdge("QR", "Q", "R"),
-    osmEdge("QU", "Q", "U"),
-    osmEdge("QD", "Q", "D"),
-  ]);
-  const junction = g.nodes["Q_P"].coordinate;
-  const points = pathToCoordinates(g, pathFind(g, PARAMS, ["P"], ["R"]), "P");
-  const atJunction = points.filter((p) => p.lat === junction.lat && p.lng === junction.lng);
-  expect(atJunction).toHaveLength(2);
-  // かつ長さは 0 で、他の点は影響を受けていない
-  expect(points.map((p) => p.lng)).toEqual([0, 0.001, 0.001, 0.002]);
+	// CrossConvert が分岐点 Q を Q_P / Q_R / Q_U / Q_D に展開する。
+	// 各ノードは同一座標を持つため、入口と出口が別ノードだと
+	// polyline 上でその座標が 2 回現れる（長さ 0 の線分）。
+	// これは SCC 表現の帰結であり、幾何学的な破綻ではない。
+	const g = buildSearchGraph([
+		osmEdge("PQ", "P", "Q"),
+		osmEdge("QR", "Q", "R"),
+		osmEdge("QU", "Q", "U"),
+		osmEdge("QD", "Q", "D"),
+	]);
+	const junction = g.nodes["Q_P"].coordinate;
+	const points = pathToCoordinates(g, pathFind(g, PARAMS, ["P"], ["R"]), "P");
+	const atJunction = points.filter((p) => p.lat === junction.lat && p.lng === junction.lng);
+	expect(atJunction).toHaveLength(2);
+	// かつ長さは 0 で、他の点は影響を受けていない
+	expect(points.map((p) => p.lng)).toEqual([0, 0.001, 0.001, 0.002]);
 });
 
 test("統合: 経路が見つからない場合は始点の座標だけを返す", () => {
-  const g = buildSearchGraph([osmEdge("PQ", "P", "Q"), osmEdge("QR", "Q", "R")]);
-  const isolated: App.SearchGraph = {
-    nodes: { ...g.nodes, Z: crossNode("Z", 9) },
-    edges: { ...g.edges },
-  };
-  const edgeIds = pathFind(isolated, PARAMS, ["P"], ["Z"]);
-  expect(edgeIds).toEqual([]);
-  expect(pathToCoordinates(isolated, edgeIds, "P")).toEqual([isolated.nodes["P"].coordinate]);
+	const g = buildSearchGraph([osmEdge("PQ", "P", "Q"), osmEdge("QR", "Q", "R")]);
+	const isolated: App.SearchGraph = {
+		nodes: { ...g.nodes, Z: crossNode("Z", 9) },
+		edges: { ...g.edges },
+	};
+	const edgeIds = pathFind(isolated, PARAMS, ["P"], ["Z"]);
+	expect(edgeIds).toEqual([]);
+	expect(pathToCoordinates(isolated, edgeIds, "P")).toEqual([isolated.nodes["P"].coordinate]);
 });

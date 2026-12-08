@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import {
   hasCenterLine, parseLanes, parseMaxspeed, segmentSpeedKmh, travelTimeFactor, travelTimeSeconds, type SpeedProfile,
-} from "../../src/lib/travel_speed";
+} from "../../src/routes/api/path-find/travel_speed";
 import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { transformOSMMapToOSMGraph } from "../../src/lib/osm/graph";
-import { pathFind } from "../../src/lib/path_finder";
+import { pathFind } from "../../src/routes/api/path-find/path_finder";
 
 const car = MODE_PROFILES.car.speed;
 const truck = MODE_PROFILES.truck.speed;

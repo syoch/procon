@@ -1,5 +1,5 @@
 import { transientSplit } from '$lib/transient-split';
-import { pathFind } from '$lib/path_finder';
+import { pathFind } from './path_finder';
 import { largestComponentEdges } from '$lib/utils/graph';
 import { MODE_PROFILES } from '$lib/mode_profiles';
 import type { ModeId, ModeProfile } from '$lib/mode_rules';
@@ -12,7 +12,7 @@ import { requireOSMData } from '$lib/osm';
 import { overpassFetcher } from '$lib/osm/osm-fetcher';
 import { trimOSMDataByMode, trimOSMDataByWayHighway } from '$lib/osm/osm-data';
 import { distanceOf } from '$lib/utils/haversine';
-import { travelTimeSeconds } from '$lib/travel_speed';
+import { travelTimeSeconds } from './travel_speed';
 import { applyGsiWidths, GsiRoadIndex, measureSegmentsWidthCoverage, removeNarrowEdges } from '$lib/road_width';
 import { validateGsiRoadTile, type GsiRoadSegment } from '$lib/gsi/parse';
 import { GSI_FETCH_BUDGET_MS, GSI_TILE_ZOOM, MAX_GSI_TILES, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, type GsiTile } from '$lib/gsi';
