@@ -56,3 +56,29 @@ export function parseGsiRoadTile(geojson: unknown): GsiRoadSegment[] {
   }
   return result;
 }
+
+export function validateGsiRoadTile(data: unknown): data is GsiRoadSegment[] {
+  if (!Array.isArray(data)) return false;
+  for (const seg of data) {
+    if (typeof seg !== "object" || seg === null) return false;
+    const s = seg as Record<string, unknown>;
+    if (
+      typeof s.begin !== "object" ||
+      s.begin === null ||
+      typeof (s.begin as Record<string, unknown>).lat !== "number" ||
+      typeof (s.begin as Record<string, unknown>).lng !== "number"
+    ) {
+      return false;
+    }
+    if (
+      typeof s.end !== "object" ||
+      s.end === null ||
+      typeof (s.end as Record<string, unknown>).lat !== "number" ||
+      typeof (s.end as Record<string, unknown>).lng !== "number"
+    ) {
+      return false;
+    }
+    if (typeof s.width !== "number") return false;
+  }
+  return true;
+}

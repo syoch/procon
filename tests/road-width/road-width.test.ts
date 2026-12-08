@@ -1,7 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import { applyGsiWidths, GsiRoadIndex, isKnownWidth, MATCH_HIGHWAYS, measureWidthCoverage, removeNarrowEdges } from "../../src/lib/road_width";
-import { parseGsiRoadTile, widthClassToMeters } from "../../src/lib/gsi/parse";
-import { coordinateToTile, requireGsiRoadSegments, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, tilesForBoundary } from "../../src/lib/gsi";
+import { parseGsiRoadTile, widthClassToMeters, type GsiRoadSegment } from "../../src/lib/gsi/parse";
+import { coordinateToTile, requireGsiRoadSegments, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, tilesForBoundary, type GsiTile } from "../../src/lib/gsi";
+import { cachedFetcher, type CacheManager, type DataFetcher } from "$lib/utils/cache";
 
 const feature = (coords: number[][], props: Record<string, unknown>) => ({
   type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: props,
@@ -139,30 +140,37 @@ describe("タイル", () => {
 
   test("キャッシュが無いタイルだけ取得し、取得に失敗したタイルは飛ばして続ける", async () => {
     const saved: string[] = [];
-    const fetchTile = vi.fn(async (tile: { x: number; y: number }) => {
-      if (tile.x % 2 === 0) throw new Error("network");
-      return { features: [feature([[138.85, 37.45], [138.851, 37.45]], { type: "通常部", rnkWidth: "3m未満" })] };
-    });
+    const fetchTile = {
+      fetch: vi.fn(async (tile: { x: number; y: number }) => {
+        if (tile.x % 2 === 0) throw new Error("network");
+        return [
+          // feature([[138.85, 37.45], [138.851, 37.45]], { type: "通常部", rnkWidth: "3m未満" })
+          { begin: { lat: 37.45, lng: 138.85 }, end: { lat: 37.45, lng: 138.851 }, width: 2 },
+        ] as GsiRoadSegment[];
+      }),
+      instantFetch: async (tile: { x: number; y: number }) => null,
+    }
+    const cache = {
+      read: async (tile: { x: number; y: number }) => (tile.x === 58045 ? [] : null),
+      save: async (tile: { x: number; y: number }, segments: GsiRoadSegment[]) => { saved.push(`${tile.x}/${tile.y}`); },
+    }
+    const tileFetcher = cachedFetcher([cache], fetchTile);
     const segments = await requireGsiRoadSegments(
       { minLat: 37.44, maxLat: 37.442, minLng: 138.85, maxLng: 138.86 },
-      {
-        readCache: async (tile) => (tile.x === 58045 ? [] : null),
-        saveCache: async (tile) => { saved.push(`${tile.x}/${tile.y}`); },
-      },
-      fetchTile,
+      tileFetcher
     );
-    expect(fetchTile).not.toHaveBeenCalledWith(expect.objectContaining({ x: 58045 }));
+    expect(fetchTile.fetch).not.toHaveBeenCalledWith(expect.objectContaining({ x: 58045 }));
     expect(saved.every((key) => Number(key.split("/")[0]) % 2 === 1)).toBe(true);
     expect(segments.length).toBe(saved.length);
   });
 
-  const noCache = { readCache: async () => null, saveCache: async () => {} };
   const bigBoundary = { minLat: 37.4375, maxLat: 37.453125, minLng: 138.84375, maxLng: 138.859375 };
 
   test("タイル数が上限を超えるときは取得せず、幅員なしで続ける", async () => {
-    const fetchTile = vi.fn(async () => ({ features: [] }));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const segments = await requireGsiRoadSegments(bigBoundary, noCache, fetchTile, { maxTiles: 4 });
+    const fetchTile = vi.fn(async () => ([] as GsiRoadSegment[]));
+    const tileFetcher = { fetch: fetchTile, instantFetch: async () => null };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
+    const segments = await requireGsiRoadSegments(bigBoundary, tileFetcher, { maxTiles: 4 });
     expect(segments).toEqual([]);
     expect(fetchTile).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalled();
@@ -170,9 +178,10 @@ describe("タイル", () => {
   });
 
   test("時間の上限を過ぎたら残りのタイルは取得しない", async () => {
-    const fetchTile = vi.fn(async () => ({ features: [] }));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await requireGsiRoadSegments(bigBoundary, noCache, fetchTile, { budgetMs: 0 });
+    const fetchTile = vi.fn(async () => ([] as GsiRoadSegment[]));
+    const tileFetcher = { fetch: fetchTile, instantFetch: async () => null };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
+    await requireGsiRoadSegments(bigBoundary, tileFetcher, { budgetMs: 0 });
     expect(fetchTile).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
@@ -198,17 +207,23 @@ describe("tilesAlongPath", () => {
 
 describe("requireGsiRoadSegmentsForTiles", () => {
   test("時間の上限を過ぎても、キャッシュ済みのタイルは使う (新しくは取得しない)", async () => {
-    const fetchTile = vi.fn(async () => ({ features: [] }));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetchTile: DataFetcher<GsiTile, GsiRoadSegment[]> = {
+      fetch: vi.fn(async () => [] as GsiRoadSegment[]),
+      instantFetch: vi.fn(async () => null),
+    };
+    const cache: CacheManager<GsiTile, GsiRoadSegment[]> = {
+      read: async (tile) => (tile.x === 1 ? [cachedSegment] : null),
+      save: async () => { }
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
     const cachedSegment = { begin: { lat: 0, lng: 0 }, end: { lat: 0, lng: 0.001 }, width: 4 };
     const segments = await requireGsiRoadSegmentsForTiles(
       [{ x: 1, y: 1 }, { x: 2, y: 1 }],
-      { readCache: async (tile) => (tile.x === 1 ? [cachedSegment] : null), saveCache: async () => {} },
-      fetchTile,
+      cachedFetcher([cache], fetchTile),
       { budgetMs: 0 },
     );
     expect(segments).toEqual([cachedSegment]);
-    expect(fetchTile).not.toHaveBeenCalled();
+    expect(fetchTile.fetch).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });

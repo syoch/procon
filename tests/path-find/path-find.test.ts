@@ -23,7 +23,7 @@ let plateauObstacles: PlateauObstacleMap = { heightM: 1.2, obstacles: [], covere
 let requestedMeshes: { meshes: string[]; heightM?: number }[] = [];
 vi.mock("../../src/lib/plateau", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/plateau")>()),
-  requirePlateauObstacles: vi.fn(async (meshes: string[], _cache: unknown, _fetch: unknown, options: { heightM?: number }) => {
+  requirePlateauObstacles: vi.fn(async (meshes: string[], _fetch: unknown, options: { heightM?: number }) => {
     requestedMeshes.push({ meshes, heightM: options?.heightM });
     return plateauObstacles;
   }),
@@ -257,10 +257,19 @@ describe("doPathFind: PLATEAU のメッシュは経路が通るものだけ使�
     mapData = longRoad();
     gsiSegments = [];
     requestedMeshes = [];
-    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, car, [], cacheManager, "car");
+    const res = await doPathFind(
+      new RequestContext(new Date(), "POST", "/test"),
+      begin,
+      end,
+      car,
+      [],
+      cacheManager,
+      "car"
+    );
     expect(res.found).toBe(true);
+    console.log(requestedMeshes)
     expect(requestedMeshes.length).toBeGreaterThanOrEqual(2);
-    expect(requestedMeshes[0].heightM).toBe(VIEW_HEIGHT_M);
+    expect(requestedMeshes[0]?.heightM).toBe(VIEW_HEIGHT_M);
 
     const middle = coordinateToMesh(37.45, 138.825);
     expect(requestedMeshes[0].meshes).toEqual(expect.arrayContaining([coordinateToMesh(begin.lat, begin.lng), coordinateToMesh(end.lat, end.lng)]));

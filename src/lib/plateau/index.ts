@@ -1,3 +1,4 @@
+import type { CacheManager, DataFetcher } from "$lib/utils/cache";
 import type { Boundary } from "../osm/boundary";
 import { parseCityGmlBuildings, type PlateauBuilding, type PlateauMeshData } from "./parse";
 
@@ -32,17 +33,9 @@ const PATH_SAMPLE_INTERVAL_M = 200;
 const MESH_LAT_DEG = 1 / 120;
 const MESH_LNG_DEG = 1 / 80;
 
-/**
- * メッシュ 1 枚の CityGML を取得する
- * PLATEAU の建築物モデルが無いメッシュでは null、あれば GML ファイルの中身の一覧を返す
- */
-export type PlateauMeshFetcher = (mesh: string) => Promise<string[] | null>;
 
-export type PlateauCacheManager = {
-  /** キャッシュ済みのメッシュ (未キャッシュなら null) */
-  readCache: (mesh: string) => Promise<PlateauMeshData | null>;
-  saveCache: (mesh: string, data: PlateauMeshData) => Promise<void>;
-};
+
+export type PlateauCacheManager = CacheManager<string, PlateauMeshData>;
 
 export type PlateauFetchOptions = {
   /** 地図を切り出す高さ [m] (既定 VIEW_HEIGHT_M) */
@@ -180,8 +173,7 @@ export function sliceAtHeight(meshes: readonly { mesh: string; data: PlateauMesh
  */
 export async function requirePlateauMeshes(
   meshes: readonly string[],
-  { readCache, saveCache }: PlateauCacheManager,
-  fetchMesh: PlateauMeshFetcher,
+  fetchMesh: DataFetcher<string, PlateauMeshData>,
   { maxMeshes = MAX_PLATEAU_MESHES, budgetMs = PLATEAU_FETCH_BUDGET_MS }: PlateauFetchOptions = {},
 ): Promise<{ mesh: string; data: PlateauMeshData }[]> {
   const result: { mesh: string; data: PlateauMeshData }[] = [];
@@ -197,7 +189,7 @@ export async function requirePlateauMeshes(
     while (next < meshes.length) {
       const mesh = meshes[next++];
       try {
-        const cached = await readCache(mesh);
+        const cached = await fetchMesh.instantFetch(mesh);
         if (cached) {
           result.push({ mesh, data: cached });
           continue;
@@ -206,8 +198,7 @@ export async function requirePlateauMeshes(
           skipped++;
           continue;
         }
-        const data = buildMeshData(mesh, await fetchMesh(mesh));
-        await saveCache(mesh, data);
+        const data = await fetchMesh.fetch(mesh);
         result.push({ mesh, data });
       } catch (e) {
         console.warn(`PLATEAU メッシュ ${mesh} の取得に失敗しました (建物なしで続行)`, e);
@@ -227,10 +218,9 @@ export async function requirePlateauMeshes(
  */
 export async function requirePlateauObstacles(
   meshes: readonly string[],
-  cacheManager: PlateauCacheManager,
-  fetchMesh: PlateauMeshFetcher,
+  fetchMesh: DataFetcher<string, PlateauMeshData>,
   options: PlateauFetchOptions = {},
 ): Promise<PlateauObstacleMap> {
-  const fetched = await requirePlateauMeshes(meshes, cacheManager, fetchMesh, options);
+  const fetched = await requirePlateauMeshes(meshes, fetchMesh, options);
   return sliceAtHeight(fetched, options.heightM ?? VIEW_HEIGHT_M);
 }

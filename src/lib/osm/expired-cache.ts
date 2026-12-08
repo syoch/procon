@@ -3,14 +3,7 @@ import { isSelfHostedBoundary } from "./endpoint-routing";
 import { isOSMData, trimOSMData } from "./osm-data";
 import type { OSMFetcher } from "./types";
 import { MAX_OSM_CELLS } from "./limits";
-
-export type CachedCell = {
-    bound: Boundary;
-    /** ファイルの mtime [ms] */
-    fetchedAt: number;
-};
-
-export type ListCachedCells = () => Promise<CachedCell[]>;
+import type { CachedEntry } from "$lib/utils/cache/fsCacheManager";
 
 export const DEFAULT_TTL_DAYS = 30;
 
@@ -61,7 +54,7 @@ export type RefreshResult = {
  *
  */
 export async function refreshExpiredOSMCache(
-    listCached: ListCachedCells,
+    listCached: () => Promise<CachedEntry<Boundary>[]>,
     fetchOSM: OSMFetcher,
     saveCache: (bound: Boundary, map: App.OSMData) => Promise<void>,
     options: { now?: number; ttlMs?: number } = {},
@@ -90,7 +83,7 @@ export async function refreshExpiredOSMCache(
 
     // 自前 Overpass が担当するセル (完全にカバレッジ内) はキャッシュしない。
     // 更新対象から外す。レガシーの内側セルはここで触らないので残る
-    const refreshable = expired.filter((cell) => isSelfHostedBoundary(cell.bound) === false);
+    const refreshable = expired.filter((cell) => isSelfHostedBoundary(cell.query) === false);
     if (refreshable.length === 0) {
         return result;
     }
@@ -99,7 +92,7 @@ export async function refreshExpiredOSMCache(
     const batch = refreshable.slice(0, MAX_OSM_CELLS);
     result.deferred = refreshable.length - batch.length;
 
-    const queries = simplifyBoundaries(batch.map((cell) => cell.bound));
+    const queries = simplifyBoundaries(batch.map((cell) => cell.query));
     result.regions = queries.length;
 
     let fetched: App.OSMData;
@@ -122,17 +115,17 @@ export async function refreshExpiredOSMCache(
     for (const cell of batch) {
         // simplifyBoundaries の出力は必ず入力セルを内包するので、ここに外れるのは
         // キャッシュディレクトリに手作りのファイルが混ざった場合だけ
-        if (!queries.some((query) => boundaryCovers(query, cell.bound))) {
-            console.warn(`OSM キャッシュ更新: クエリ領域に含まれないセルを飛ばしました: ${cell.bound.minLat},${cell.bound.minLng},${cell.bound.maxLat},${cell.bound.maxLng}`);
+        if (!queries.some((query) => boundaryCovers(query, cell.query))) {
+            console.warn(`OSM キャッシュ更新: クエリ領域に含まれないセルを飛ばしました: ${cell.query.minLat},${cell.query.minLng},${cell.query.maxLat},${cell.query.maxLng}`);
             result.failed += 1;
             continue;
         }
 
         try {
-            await saveCache(cell.bound, trimOSMData(fetched, cell.bound));
+            await saveCache(cell.query, trimOSMData(fetched, cell.query));
             result.refreshed += 1;
         } catch (e) {
-            console.warn(`OSM キャッシュの保存に失敗しました: ${cell.bound.minLat},${cell.bound.minLng},${cell.bound.maxLat},${cell.bound.maxLng}`, e);
+            console.warn(`OSM キャッシュの保存に失敗しました: ${cell.query.minLat},${cell.query.minLng},${cell.query.maxLat},${cell.query.maxLng}`, e);
             result.failed += 1;
         }
     }

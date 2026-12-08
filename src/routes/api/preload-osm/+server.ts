@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 
 import type { RequestHandler } from './$types';
 import { z } from 'zod';
-import { cacheManager } from '$lib/osm/fs-cache-manager';
+import { getCacheManager } from '$lib/osm/fs-cache-manager';
 import { overpassFetcher } from '$lib/osm/osm-fetcher';
 import { requireOSMData, OSMCellLimitError } from '$lib/osm';
 import { divideBoundary, simplifyBoundaries } from '$lib/osm/boundary';
@@ -21,6 +21,7 @@ const requestSchema = z.object({
 });
 export const POST: RequestHandler = async ({ request }) => {
   const requestedAt = new Date();
+  const osmCacheManager = getCacheManager();
   const reqCtx = new RequestContext(requestedAt, "POST", request.url);
 
   try {
@@ -37,7 +38,7 @@ export const POST: RequestHandler = async ({ request }) => {
     const config = selfHostedConfig();
     if (config === null) {
       // ルーティングが無効なら現行どおり全部を温める
-      await requireOSMData(reqCtx, bbox, cacheManager, overpassFetcher, true);
+      await requireOSMData(reqCtx, bbox, osmCacheManager, overpassFetcher, true);
       return json({ success: true });
     }
 
@@ -51,7 +52,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
     // 外部が担当するセルだけを、まとめた矩形ごとに温める
     for (const rect of simplifyBoundaries(fallback)) {
-      await requireOSMData(reqCtx, rect, cacheManager, overpassFetcher, true);
+      await requireOSMData(reqCtx, rect, osmCacheManager, overpassFetcher, true);
     }
 
     return json({ success: true });

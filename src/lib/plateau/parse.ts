@@ -164,3 +164,9 @@ function readPosLists(xml: string): { ring: number[]; zs: number[] }[] {
   }
   return result;
 }
+
+export function validatePlateauMesh(data: unknown): data is PlateauMeshData {
+  if (typeof data !== "object" || data === null) return false;
+  const d = data as Record<string, unknown>;
+  return typeof d.covered === "boolean" && Array.isArray(d.buildings);
+}

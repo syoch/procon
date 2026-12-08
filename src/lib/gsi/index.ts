@@ -1,5 +1,6 @@
+import type { DataFetcher } from "$lib/utils/cache";
 import type { Boundary } from "../osm/boundary";
-import { parseGsiRoadTile, type GsiRoadSegment } from "./parse";
+import { type GsiRoadSegment } from "./parse";
 
 /** 国土地理院の道路中心線タイルのズームレベル (提供されているのは 16 のみ) */
 export const GSI_TILE_ZOOM = 16;
@@ -27,20 +28,11 @@ export const GSI_FETCH_BUDGET_MS = 30_000;
 
 export type GsiTile = { x: number; y: number };
 
-/** タイル 1 枚を取得する (タイルが存在しない場合は null) */
-export type GsiTileFetcher = (tile: GsiTile) => Promise<unknown | null>;
-
 export type GsiFetchOptions = {
   /** タイル数の上限 (既定 MAX_GSI_TILES) */
   maxTiles?: number;
   /** 取得にかける時間の上限 [ms] (既定 GSI_FETCH_BUDGET_MS) */
   budgetMs?: number;
-};
-
-export type GsiCacheManager = {
-  /** キャッシュ済みの区間 (未キャッシュなら null) */
-  readCache: (tile: GsiTile) => Promise<GsiRoadSegment[] | null>;
-  saveCache: (tile: GsiTile, segments: GsiRoadSegment[]) => Promise<void>;
 };
 
 /** 緯度経度 → タイル番号 (Web メルカトル) */
@@ -115,11 +107,10 @@ export function tilesForBoundary(boundary: Boundary, zoom = GSI_TILE_ZOOM): GsiT
  */
 export async function requireGsiRoadSegments(
   boundary: Boundary,
-  cacheManager: GsiCacheManager,
-  fetchTile: GsiTileFetcher,
+  fetchTile: DataFetcher<GsiTile, GsiRoadSegment[]>,
   options: GsiFetchOptions = {},
 ): Promise<GsiRoadSegment[]> {
-  return requireGsiRoadSegmentsForTiles(tilesForBoundary(boundary), cacheManager, fetchTile, options);
+  return requireGsiRoadSegmentsForTiles(tilesForBoundary(boundary), fetchTile, options);
 }
 
 /**
@@ -132,8 +123,7 @@ export async function requireGsiRoadSegments(
  */
 export async function requireGsiRoadSegmentsForTiles(
   tiles: readonly GsiTile[],
-  { readCache, saveCache }: GsiCacheManager,
-  fetchTile: GsiTileFetcher,
+  fetchTile: DataFetcher<GsiTile, GsiRoadSegment[]>,
   { maxTiles = MAX_GSI_TILES, budgetMs = GSI_FETCH_BUDGET_MS }: GsiFetchOptions = {},
 ): Promise<GsiRoadSegment[]> {
   const result: GsiRoadSegment[] = [];
@@ -149,7 +139,7 @@ export async function requireGsiRoadSegmentsForTiles(
     while (next < tiles.length) {
       const tile = tiles[next++];
       try {
-        const cached = await readCache(tile);
+        const cached = await fetchTile.instantFetch(tile);
         if (cached) {
           result.push(...cached);
           continue;
@@ -159,10 +149,7 @@ export async function requireGsiRoadSegmentsForTiles(
           skipped++;
           continue;
         }
-        const geojson = await fetchTile(tile);
-        const segments = geojson === null ? [] : parseGsiRoadTile(geojson);
-        await saveCache(tile, segments);
-        result.push(...segments);
+        result.push(...await fetchTile.fetch(tile));
       } catch (e) {
         console.warn(`国土地理院タイル ${GSI_TILE_ZOOM}/${tile.x}/${tile.y} の取得に失敗しました (幅員なしで続行)`, e);
       }

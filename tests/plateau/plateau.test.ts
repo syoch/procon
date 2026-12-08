@@ -4,6 +4,7 @@ import {
   sliceAtHeight, UNKNOWN_BUILDING_HEIGHT_M, VIEW_HEIGHT_M, type PlateauCacheManager,
 } from "../../src/lib/plateau";
 import { parseCityGmlBuildings, selectBuildingFileUrls, STOREY_HEIGHT_M, type PlateauMeshData } from "../../src/lib/plateau/parse";
+import { cachedFetcher, TableCache, type DataFetcher } from "$lib/utils/cache";
 
 /** 緯度 経度 高さ の並びで正方形の posList を作る */
 const square = (lat: number, lng: number, size: number, z: number) =>
@@ -143,64 +144,102 @@ describe("buildMeshData / sliceAtHeight", () => {
 });
 
 describe("requirePlateauMeshes", () => {
-  const memoryCache = () => {
-    const store = new Map<string, PlateauMeshData>();
-    const manager: PlateauCacheManager = {
-      readCache: vi.fn(async (m: string) => store.get(m) ?? null),
-      saveCache: vi.fn(async (m: string, d: PlateauMeshData) => { store.set(m, d); }),
-    };
-    return { store, manager };
-  };
+  const memoryCache = () => new TableCache<string, PlateauMeshData>(10);
   const mesh = coordinateToMesh(37.4474, 138.8513);
-  const b = meshBoundary(mesh);
+  const mesh_bound = meshBoundary(mesh);
 
   test("未キャッシュのメッシュだけを取得し、整備範囲外も保存する", async () => {
-    const { store, manager } = memoryCache();
-    const fetchMesh = vi.fn(async (m: string) => (m === mesh ? [lod0Building(b.minLat + 0.001, b.minLng + 0.001, "5")] : null));
-    const other = coordinateToMesh(37.5, 138.9);
-    await requirePlateauMeshes([mesh, other], manager, fetchMesh);
-    expect(store.get(mesh)?.buildings).toHaveLength(1);
-    expect(store.get(other)).toEqual({ covered: false, buildings: [] });
+    const manager = memoryCache();
+    const buildings = [lod0Building(mesh_bound.minLat + 0.001, mesh_bound.minLng + 0.001, "5")];
+    const fetchMesh = {
+      fetch: vi.fn(async function (m: string) {
+        return buildMeshData(m, m === mesh ? buildings : null);
+      }),
+      instantFetch: async (m: string) => null,
+    } satisfies DataFetcher<string, PlateauMeshData>;
+    const fetcher = cachedFetcher([manager], fetchMesh);
 
-    fetchMesh.mockClear();
-    const again = await requirePlateauMeshes([mesh, other], manager, fetchMesh);
-    expect(fetchMesh).not.toHaveBeenCalled();
+    const other = coordinateToMesh(37.5, 138.9);
+
+    await requirePlateauMeshes([mesh, other], fetcher);
+
+    expect((await manager.read(mesh))?.buildings).toHaveLength(1);
+    expect((await manager.read(other))).toEqual({ covered: false, buildings: [] });
+
+    fetchMesh.fetch.mockClear();
+    const again = await requirePlateauMeshes([mesh, other], fetcher);
+    expect(fetchMesh.fetch).not.toHaveBeenCalled();
     expect(again).toHaveLength(2);
   });
 
   test("取得に失敗したメッシュは結果にもキャッシュにも入れない", async () => {
-    const { store, manager } = memoryCache();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const res = await requirePlateauMeshes([mesh], manager, async () => { throw new Error("network"); });
+    const manager = memoryCache();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
+    const fetcher = async () => { throw new Error("network"); };
+    const res = await requirePlateauMeshes([mesh], cachedFetcher([manager], { fetch: fetcher, instantFetch: async () => null }));
     expect(res).toEqual([]);
-    expect(store.size).toBe(0);
+    expect(await manager.read(mesh)).toBeNull();
     warn.mockRestore();
   });
 
   test("上限を超えるメッシュ数なら何も取得しない", async () => {
-    const { manager } = memoryCache();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const fetchMesh = vi.fn(async () => null);
-    expect(await requirePlateauMeshes(["1", "2", "3"], manager, fetchMesh, { maxMeshes: 2 })).toEqual([]);
-    expect(fetchMesh).not.toHaveBeenCalled();
+    const manager = memoryCache();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
+    const fetchMesh = {
+      fetch: vi.fn(async () => {
+        throw new Error("should not be called");
+      }), instantFetch: async () => {
+        throw new Error("should not be called");
+      }
+    } satisfies DataFetcher<string, PlateauMeshData>;
+
+    const res = await requirePlateauMeshes(
+      ["1", "2", "3"],
+      cachedFetcher([manager], fetchMesh),
+      { maxMeshes: 2 }
+    );
+
+    expect(res).toEqual([]);
+    expect(fetchMesh.fetch).not.toHaveBeenCalled();
+
     warn.mockRestore();
   });
 
   test("時間の上限を過ぎたら新しくは取得しない (キャッシュ済みは使う)", async () => {
-    const { store, manager } = memoryCache();
-    store.set(mesh, { covered: true, buildings: [] });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const fetchMesh = vi.fn(async () => null);
-    const res = await requirePlateauMeshes([mesh, "other"], manager, fetchMesh, { budgetMs: 0 });
+    const manager = memoryCache();
+    manager.save(mesh, { covered: true, buildings: [] });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
+    const fetchMesh = {
+      fetch: vi.fn(async () => {
+        throw new Error("should not be called");
+      }), instantFetch: async () => {
+        throw new Error("should not be called");
+      }
+    } satisfies DataFetcher<string, PlateauMeshData>;
+    const res = await requirePlateauMeshes(
+      [mesh, "other"],
+      cachedFetcher([manager], fetchMesh),
+      { budgetMs: 0 }
+    );
     expect(res.map((r) => r.mesh)).toEqual([mesh]);
-    expect(fetchMesh).not.toHaveBeenCalled();
+    expect(fetchMesh.fetch).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 
   test("requirePlateauObstacles は heightM の高さで切り出す", async () => {
-    const { manager } = memoryCache();
-    const gml = [lod0Building(b.minLat + 0.001, b.minLng + 0.001, "1.0"), lod0Building(b.minLat + 0.002, b.minLng + 0.001, "10")].join("");
-    const map = await requirePlateauObstacles([mesh], manager, async () => [gml], { heightM: 1.5 });
+    const manager = memoryCache();
+    const gml = [
+      lod0Building(mesh_bound.minLat + 0.001, mesh_bound.minLng + 0.001, "1.0"),
+      lod0Building(mesh_bound.minLat + 0.002, mesh_bound.minLng + 0.001, "10")
+    ].join("");
+    const map = await requirePlateauObstacles(
+      [mesh],
+      cachedFetcher([manager], {
+        fetch: async () => buildMeshData(mesh, [gml]),
+        instantFetch: async () => null
+      }),
+      { heightM: 1.5 }
+    );
     expect(map.heightM).toBe(1.5);
     expect(map.obstacles.map((o) => o.height)).toEqual([10]);
   });

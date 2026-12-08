@@ -12,9 +12,9 @@ const { env } = vi.hoisted(() => ({
 vi.mock("$env/dynamic/private", () => ({ env }));
 vi.mock("../../src/lib/osm", () => ({
   requireOSMData,
-  OSMCellLimitError: class OSMCellLimitError extends Error {},
+  OSMCellLimitError: class OSMCellLimitError extends Error { },
 }));
-vi.mock("../../src/lib/osm/fs-cache-manager", () => ({ cacheManager: {} }));
+vi.mock("../../src/lib/osm/fs-cache-manager", () => ({ getCacheManager: () => { } }));
 vi.mock("../../src/lib/osm/osm-fetcher", () => ({ overpassFetcher: vi.fn() }));
 
 import { POST } from "../../src/routes/api/preload-osm/+server";

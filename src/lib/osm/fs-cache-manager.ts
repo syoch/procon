@@ -1,10 +1,7 @@
-import { join } from "path";
-import { readdir, rm, stat } from "fs/promises";
 import type { Boundary } from "./boundary";
 import { env } from "$env/dynamic/private";
-import type { CachedCell } from "./expired-cache";
 import { isOSMData } from "./osm-data";
-import { FSCacheManager } from "$lib/utils/fsCacheManager";
+import { FSCacheManager } from "$lib/utils/cache/fsCacheManager";
 
 function getCacheDir(): string {
     const cacheDir = env.OSM_CACHE_DIR;
@@ -40,85 +37,16 @@ function decodeFilename(fileName: string): Boundary | null {
     return encodeFilename(bound) === fileName ? bound : null;
 }
 
-/** `-tmp.` の後に数字 2 組を見ることで `my-important-tmp.backup.json` などは消さない */
-const TEMP_FILE_RE = /-tmp\.\d+\.\d+\.json$/;
-
-
-export async function cleanupStaleTempFiles(olderThanMs = 3600_000): Promise<number> {
-    const CACHE_DIR = getCacheDir();
-
-    let fileNames: string[];
-    try {
-        fileNames = await readdir(CACHE_DIR);
-    } catch (e) {
-        if ((e as { code?: string }).code === "ENOENT") {
-            return 0;
-        }
-        throw e;
+export const getCacheManager: (() => FSCacheManager<Boundary, App.OSMData>) & {
+    instance?: FSCacheManager<Boundary, App.OSMData>
+} = () => {
+    if (!getCacheManager.instance) {
+        getCacheManager.instance = new FSCacheManager<Boundary, App.OSMData>(
+            getCacheDir,
+            encodeFilename,
+            decodeFilename,
+            isOSMData
+        );
     }
-
-    const cutoff = Date.now() - olderThanMs;
-    let removed = 0;
-    for (const fileName of fileNames) {
-        if (!TEMP_FILE_RE.test(fileName)) continue;
-        const filePath = join(CACHE_DIR, fileName);
-        try {
-            const fileStat = await stat(filePath);
-            if (fileStat.mtimeMs >= cutoff) continue; // 実行中の書き込みかもしれない
-            await rm(filePath, { force: true });
-            removed += 1;
-        } catch (e) {
-            if ((e as { code?: string }).code !== "ENOENT") {
-                throw e;
-            }
-        }
-    }
-    if (removed > 0) {
-        console.warn(`OSM キャッシュの一時ファイルを ${removed} 件削除しました`);
-    }
-    return removed;
+    return getCacheManager.instance;
 }
-
-/**
- * 取得時刻はファイル mtime で持つ。`App.OSMData` に埋め込むと
- * trimOSMData が `{ elements: [] }` を作り直すときに失われるため。
- */
-export async function listCachedOSMCells(): Promise<CachedCell[]> {
-    const CACHE_DIR = getCacheDir();
-
-    let fileNames: string[];
-    try {
-        fileNames = await readdir(CACHE_DIR);
-    } catch (e) {
-        if ((e as { code?: string }).code === "ENOENT") {
-            return [];
-        }
-        throw e;
-    }
-
-    const cells: CachedCell[] = [];
-    const undecodable: string[] = [];
-    for (const fileName of fileNames) {
-        const bound = decodeFilename(fileName);
-        if (!bound) {
-            // 一時ファイルは日常的に混ざる。それ以外は書式が変わった可能性があり、
-            // 無音で無視するとキャッシュ全体が更新対象から消えたまま気づけない
-            if (!TEMP_FILE_RE.test(fileName)) undecodable.push(fileName);
-            continue;
-        }
-        try {
-            const fileStat = await stat(join(CACHE_DIR, fileName));
-            cells.push({ bound, fetchedAt: fileStat.mtimeMs });
-        } catch (e) {
-            if ((e as { code?: string }).code !== "ENOENT") { // 列挙中に消えたものは無視
-                throw e;
-            }
-        }
-    }
-    if (undecodable.length > 0) {
-        console.warn(`復元できないキャッシュファイルが ${undecodable.length} 件ありました (更新対象から除外されます): ${undecodable.slice(0, 5).join(", ")}`);
-    }
-    return cells;
-}
-
-export const cacheManager = new FSCacheManager(getCacheDir, encodeFilename, isOSMData);

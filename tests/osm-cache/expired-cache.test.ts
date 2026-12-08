@@ -1,19 +1,19 @@
 import { expect, test, vi } from "vitest";
 import type { Boundary } from "../../src/lib/osm/boundary";
 import { divideBoundary, simplifyBoundaries } from "../../src/lib/osm/boundary";
+import {
+  DEFAULT_TTL_DAYS,
+  refreshExpiredOSMCache,
+  ttlMs,
+} from "../../src/lib/osm/expired-cache";
+import { MAX_OSM_CELLS } from "../../src/lib/osm/limits";
+import type { CachedEntry } from "$lib/utils/cache/fsCacheManager";
 
 const { env } = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
 }));
 
 vi.mock("$env/dynamic/private", () => ({ env }));
-import {
-  DEFAULT_TTL_DAYS,
-  refreshExpiredOSMCache,
-  ttlMs,
-  type CachedCell,
-} from "../../src/lib/osm/expired-cache";
-import { MAX_OSM_CELLS } from "../../src/lib/osm/limits";
 
 const D = 1 / 64;
 const NOW = 1_800_000_000_000;
@@ -30,8 +30,8 @@ function cell(latIndex: number, lngIndex: number): Boundary {
 }
 
 /** 指定日数だけ古いセルを作る */
-function cached(bound: Boundary, ageMs: number): CachedCell {
-  return { bound, fetchedAt: NOW - ageMs };
+function cached(bound: Boundary, ageMs: number): CachedEntry<Boundary> {
+  return { query: bound, fetchedAt: NOW - ageMs };
 }
 
 /**
@@ -72,7 +72,7 @@ test("ttlMs: 明示的な 0 なら失効させない", () => {
 });
 
 test("ttlMs: 不正値は警告して既定値に倒す (更新が永久に止まらないように)", () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
   expect(ttlMs("abc")).toBe(DEFAULT_TTL_DAYS * DAY);
   expect(ttlMs("30日")).toBe(DEFAULT_TTL_DAYS * DAY);
   expect(ttlMs("-1")).toBe(DEFAULT_TTL_DAYS * DAY);
@@ -269,7 +269,7 @@ test("古いものから順に処理する", async () => {
 
 
 test("取得応答の形が違う場合は全セルを failed にする (例外が関数全体を抜けない)", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
   const fetchOSM = vi.fn().mockResolvedValue({ remark: "runtime error" } as unknown as App.OSMData);
   const saveCache = vi.fn();
 
@@ -289,7 +289,7 @@ test("取得応答の形が違う場合は全セルを failed にする (例外�
 
 test("クエリ領域に含まれないセルは failed に数える (黙って捨てない)", async () => {
   // simplifyBoundaries は入力を内包するので、1 マスより大きいセルだけが外れる
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
   const oversized: Boundary = { minLat: 0, minLng: 0, maxLat: 0.05, maxLng: 0.001 };
   const onGrid = cell(0, 0);
 
@@ -325,7 +325,7 @@ test("1x1 格子に載ったセルは simplifyBoundaries の矩形に必ず含�
 });
 
 test("ttlMs: -0 は「意図した 0」扱いにしない", () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
   expect(ttlMs("-0")).toBe(DEFAULT_TTL_DAYS * DAY);
   expect(ttlMs("-0.0")).toBe(DEFAULT_TTL_DAYS * DAY);
   expect(ttlMs("0")).toBe(Infinity);
@@ -333,7 +333,7 @@ test("ttlMs: -0 は「意図した 0」扱いにしない", () => {
 });
 
 test("ttlMs: Infinity や NaN 文字列は既定値に倒す", () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
   expect(ttlMs("Infinity")).toBe(DEFAULT_TTL_DAYS * DAY);
   expect(ttlMs("NaN")).toBe(DEFAULT_TTL_DAYS * DAY);
   expect(ttlMs("1e400")).toBe(DEFAULT_TTL_DAYS * DAY);
@@ -368,7 +368,7 @@ test("2 回続けて走らせると 2 回目は expired: 0 で Overpass に問�
 
 
 test("ttlMs: 日数の積がオーバーフローしたら既定値に倒す (警告なしで Infinity にしない)", () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
   expect(ttlMs("1e301")).toBe(DEFAULT_TTL_DAYS * DAY);
   expect(ttlMs("1e308")).toBe(DEFAULT_TTL_DAYS * DAY);
   expect(warn).toHaveBeenCalledTimes(2);
@@ -380,7 +380,7 @@ test("ttlMs: 日数の積がオーバーフローしたら既定値に倒す (�
 
 
 test("取得応答の要素が壊れていれば全セルを failed にする (走査全体が TypeError で中断しない)", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
   const broken = { elements: [{ type: "way", id: 1 }] } as unknown as App.OSMData;
   const saveCache = vi.fn();
 
@@ -397,7 +397,7 @@ test("取得応答の要素が壊れていれば全セルを failed にする (�
 });
 
 test("取得応答の要素が null 混在でも走査全体が落ちない", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
   const result = await refreshExpiredOSMCache(
     async () => [cell(0, 0)].map((b) => cached(b, 40 * DAY)),
     async () => ({ elements: [null] }) as unknown as App.OSMData,
