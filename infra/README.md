@@ -53,7 +53,7 @@ EOF
 ### キャッシュ更新の手動実行
 
 `procon-cache-refresh.timer` が OSM キャッシュの失効セルを毎日取り直す。
-内部の動作は [`osm/README.md`](../app/src/lib/osm/README.md#定期更新) を参照。
+内部の動作は [`osm/README.md`](../src/lib/osm/README.md#定期更新) を参照。
 
 ```shell
 [procon@vm20025:~]$ sudo systemctl start procon-cache-refresh.service
@@ -67,11 +67,16 @@ Overpass API のエンドポイント
 
 ### `PROCON_CACHE_REFRESH_TOKEN` (必須)
 
-キャッシュ更新エンドポイントの認証トークン。**未設定だと更新が全て拒否される**（`POST /api/cache-refresh` が 503 を返す）ため、`nix run .#setup` が警告を出す。引用符や空白を含まない値を入れる
+キャッシュ更新エンドポイントの認証トークンです。
+**未設定だと更新が全て拒否されます**（`POST /api/cache-refresh` が 503 を返します）。
+そのため `nix run .#setup` が警告を出します。
+引用符や空白を含まない値を入れてください。
 
 ### `OSM_CACHE_TTL_DAYS` (任意)
 
-OSM キャッシュの有効期間（日数）。未設定なら 30 日、`0` で失効させない。解釈規則は [`osm/README.md`](../app/src/lib/osm/README.md#取得時刻と-ttl) を参照
+OSM キャッシュの有効期間（日数）です。
+未設定なら 30 日で、`0` で失効させません。
+解釈規則は [`osm/README.md`](../src/lib/osm/README.md#取得時刻と-ttl) を参照してください。
 
 ### `PROCON_HEAD_HASH` (任意)
 

@@ -44,7 +44,8 @@ SvelteKit メンテナーが公式 issue `sveltejs/kit#13746` で名指し推奨
 | `share` | `b` / `e` / `v` | `true` —「戻る」で操作を巻き戻せる |
 | `viewport` | `z` / `c` | `false`, `debounceHistory: 400` — 地図ドラッグで履歴を汚さない |
 
-`boot`（起動演出 1.5s）は URL に**載せない。**
+`boot` の起動演出は `1500 * 0` で実質 0ms に設定されている。
+`boot` は URL に**載せない。**
 
 ## `AppState` は `$state` オブジェクトではなく getter 付きクラス
 
@@ -116,8 +117,8 @@ default は消費側（getter）で適用する。
 `queryParameters` 呼び出し・`SHARED_SCREENS`）はすべて `app_state.svelte.ts` の
 非公開モジュール扱い。
 
-viewport 同期も `AppState.bindMap(map, onMoveEnd)` として同じファイルに置き、
-`+page.svelte` は 1 行の呼び出しだけ。
+viewport 同期も `bindMap(map: L.Map): () => void` として同じファイルに置く。
+`+page.svelte` は代入と return の 2 行で呼び出す。
 
 **新規ファイルは 0 個。**
 
@@ -127,7 +128,7 @@ viewport 同期も `AppState.bindMap(map, onMoveEnd)` として同じファイ�
   同期的に読むと呼び出し元（map effect）が URL 状態に依存し、
   書き戻しで再実行して `moveend` を多重登録する。
 
-- **`map.whenReady` には書き戻さない。`onMoveEnd` だけを渡す。**
+- **`map.whenReady` には書き戻さない。`moveend` の登録は `bindMap` の内部で行う。**
   地図が既に ready なら `whenReady` のコールバックは**同期実行**され、
   復元 effect より先に URL を既定値で上書きし、さらに呼び出し元 effect に
   URL 状態を依存させてしまう（この 2 つは同時に発生する）。
@@ -144,5 +145,5 @@ viewport 同期も `AppState.bindMap(map, onMoveEnd)` として同じファイ�
 - `.boot` / `.menu-button` / `.panel-layer` の出し分け
 - `page.goBack()` / `goForward()`
 - 地図 pan/zoom で `history.length` が増えない
-- `/api/osm` が収束する（3 秒 idle で 0 件）
+- `/api/preload-osm` が収束する（3 秒 idle で 0 件）
 - `/api/path-find` が 1 回だけ呼ばれる

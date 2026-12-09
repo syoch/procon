@@ -33,7 +33,7 @@ global skill（`~/.agents/skills/`）も状況に応じて参照する。
 | [`docs/開発フロー.md`](./docs/開発フロー.md) | ブランチ運用・試験用ページの扱い |
 | [`docs/設計/`](./docs/設計/) | グラフモデル、スコアリング、一方通行、キャッシュ、ページ状態、bench ゲート |
 | [`infra/README.md`](./infra/README.md) | デプロイ基盤（NixOS nspawn + GitHub Actions） |
-| [`app/bench/README.md`](./app/bench/README.md) | ベンチマークの実行と比較 |
+| [`bench/README.md`](./bench/README.md) | ベンチマークの実行と比較 |
 
 実装箇所の状態を列挙した表は保守コストが高いため置きません。
 `git ls-files` / `rg` で見てください。
@@ -101,14 +101,13 @@ ln -sfn /home/syoch/ghq/github.com/syoch/procon/.agents/memory .agents/memory
 ### 検証してから push する
 
 ```bash
-nix develop -c pnpm -C app check    # 型検査
-nix develop -c pnpm -C app test     # テスト
-nix develop -c pnpm -C app lint     # eslint（bench 変更前からエラーあり）
+nix develop -c pnpm check    # 型検査
+nix develop -c pnpm test     # テスト
+nix develop -c pnpm lint     # eslint（bench 変更前からエラーあり）
 ```
 
 `node` / `pnpm` は `nix develop` 経由です。
 flake.nix はリポジトリルートにあります。
-`app/` で実行すると `path does not contain a 'flake.nix'` が出ます。
 
 ## 日本語を書くときの注意
 
@@ -195,12 +194,9 @@ README や設計資料のように長い日本語を生成する必要がある�
 
 ## 実装上の注意
 
-- **`app/bench/**` は `pnpm check` の対象外。**
-  `app/jsconfig.json` の `include` に `bench/**/*.ts` を入れていない。
-  include を自分で書くと `$env/dynamic/private` が 5 error になるので、
-  必ず `.svelte-kit/ambient.d.ts` ほかを列挙し直す
+- `bench/**` は `jsconfig.json` の `include` に入れて型検査の対象にする。
+  include を書くときは `.svelte-kit/ambient.d.ts` ほか必要な型定義を列挙する。
 
-- **次数 1 の端ノードは fold で `MapVCrossNode` 化されてエッジが消える。**
-  検証グラフは両端を交差点にする
+- 次数 1 の端ノードは fold で唯一のエッジを保持したまま `MapVCrossNode` に差し替わる。
 
 - **`EnvironmentFile` に `-` を付けない。** ファイルが必須になり、unit が起動しない

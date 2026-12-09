@@ -1,10 +1,33 @@
-# LLM リソースのうち共有するものは git 管理する。
-#   追跡する:   AGENTS.md / .agents/skills/
-#   追跡しない: .private/（作業データ・調査成果物）
-#
-# .agents/memory は .git/info/exclude でローカル管理している。
 .private/
 
-# Python のキャッシュ
+# Python
 __pycache__/
 *.pyc
+node_modules
+
+# Output
+.output
+.vercel
+.netlify
+.wrangler
+/.svelte-kit
+/build
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Env
+.env
+.env.*
+!.env.example
+!.env.test
+
+# Vite
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+
+src/routes/exp/*
+
+# bench のビルド生成物
+bench/.build/

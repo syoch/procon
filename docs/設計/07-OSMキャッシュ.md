@@ -10,7 +10,7 @@ Issue #60 / PR #61 で実装（2026-09-18）。
 
 ## 配置
 
-`app/src/lib/osm/` にサーバ側プロキシとディスクキャッシュを実装。
+`src/lib/osm/` にサーバ側プロキシとディスクキャッシュを実装。
 
 ## クエリの範囲
 
@@ -35,7 +35,7 @@ Issue #60 / PR #61 で実装（2026-09-18）。
 
 ## 取得量の上限
 
-`app/src/lib/osm/limits.ts` に 1 つの上限を持つ。
+`src/lib/osm/limits.ts` に 1 つの上限を持つ。
 
 | 定数 | 既定 | 内容 |
 |---|---|---|
@@ -74,7 +74,8 @@ Issue #60 / PR #61 で実装（2026-09-18）。
 
 - まとめはプロセス内のメモリで持つ。複数プロセスに分けると Overpass はプロセスごとに 1 回になる。
 - 完全一致・覆う範囲・重なる範囲の同時 fetch が重複しないことは `tests/osm-cache/index.test.ts` で検証している。
-- fetch がハングすると `finally` が走らず entry が残る。undici の header / body timeout はそれぞれ 300 秒なので、長くても 5 分で外れる。
+- fetch がハングすると `finally` が走らず entry が残る
+- コードには undici の header / body timeout が 300 秒と書かれているが、設定の根拠は未確認
 - その間その範囲を再取得できないのを避けるため、entry は 60 秒で外す (`IN_FLIGHT_TTL_MS`)。fetch 自体は中断しない。
 - Overpass への同時接続数の上限は設けていない。範囲が異なる取得はそれぞれ独立に走る。
 - 429 や 504 は `fetchOverpassData` が throw する。経路探索は 500 を返し、リトライや待機はしない。
@@ -103,6 +104,6 @@ Issue #60 / PR #61 で実装（2026-09-18）。
 
 | 課題 | 内容 |
 |---|---|
-| boundary テスト | `console.log` のみ |
+| boundary テスト | `expect` を使う実テスト（`tests/osm-cache/boundary.test.ts`） |
 | zod エラー | 整形されていない |
 | bbox 範囲チェック | 未実装 |
