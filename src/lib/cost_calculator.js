@@ -20,6 +20,7 @@ export function CalculateCost(folded_edge, scoring) {
     const primaryHighway = getMostFrequentAttribute(segments, "highway");
     const primarySidewalk = getMostFrequentAttribute(segments, "sidewalk");
     const averageWidth = calculateAverageWidth(segments);
+    const minKnownWidth = calculateMinWidth(segments);
 
     /* 集計結果の表示 */
     /*
@@ -74,6 +75,7 @@ export function CalculateCost(folded_edge, scoring) {
       width_score: widthScore,
       view_score: viewScore,
       mix_score: mixScore,
+      min_known_width: minKnownWidth,
       // path_finder は segments から距離を計算し、direction で通行可否を判定する
       segments: folded_edge.segments,
       direction: folded_edge.direction,
@@ -149,6 +151,24 @@ function calculateAverageWidth(segments) {
   }
 
   return count > 0 ? sum / count : undefined;
+}
+
+/**
+ * segments 配列の中から幅が既知の区間の最小値を計算する (平均幅と同じ既知判定を使う)
+ * 幅が既知の区間が無ければ null を返す
+ * @param {App.Segment[]} segments
+ * @returns {number | null}
+ */
+function calculateMinWidth(segments) {
+  let min = null;
+
+  for (const seg of segments) {
+    if (typeof seg.width === "number" && !isNaN(seg.width) && seg.width > 0) {
+      min = min === null ? seg.width : Math.min(min, seg.width);
+    }
+  }
+
+  return min;
 }
 
 /**

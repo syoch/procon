@@ -171,6 +171,8 @@ declare global {
 			view_score: number;
 			/** スコア */
 			mix_score: number;
+			/** 幅が既知の segment の幅員の最小値 [m]。既知の segment が無ければ null */
+			min_known_width: number | null;
 			/** 通行可能な向き */
 			direction: TravelDirection;
 		};

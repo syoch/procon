@@ -13,7 +13,7 @@ import { overpassFetcher } from '$lib/osm/osm-fetcher';
 import { trimOSMDataByMode, trimOSMDataByWayHighway } from '$lib/osm/osm-data';
 import { distanceOf } from '$lib/utils/haversine';
 import { travelTimeSeconds } from './travel_speed';
-import { applyGsiWidths, GsiRoadIndex, measureSegmentsWidthCoverage, removeNarrowEdges } from '$lib/road_width';
+import { applyGsiWidthsToSegments, GsiRoadIndex, isPassableByWidth, measureSegmentsWidthCoverage } from '$lib/road_width';
 import { validateGsiRoadTile, type GsiRoadSegment } from '$lib/gsi/parse';
 import { GSI_FETCH_BUDGET_MS, GSI_TILE_ZOOM, MAX_GSI_TILES, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, type GsiTile } from '$lib/gsi';
 import { fetchGsiRoadTile } from '$lib/gsi/gsi-fetcher';
@@ -166,21 +166,17 @@ export async function doPathFind(
     const osmData = profile
         ? reqCtx.measure("trim", () => trimOSMDataByMode(rawOsmData, profile))
         : reqCtx.measure("trim", () => trimOSMDataByWayHighway(rawOsmData, wayHighway));
-    // 幅員で道を除去しないモードでは、地図グラフと交差点変換を 1 回だけ作ってパス間で共有する。
-    // 交差点変換は座標と次数にだけ依存し、幅員では変わらない。
-    // 幅員の補完は、タイルが増えるとより近い区間が見つかって幅が変わりうる。
-    // そのため共有する場合もパスごとに OSM の値へ戻してから補完し直す (searchWithWidths)。
-    // 大型トラックは removeNarrowEdges を交差点変換より先に掛ける必要があるため、ループの中で作り直す。
-    let osmGraph: App.OSMGraph | undefined;
-    let crossGraph: App.CrossConvertedGraph | undefined;
-    if (profile?.minRoadWidth === undefined) {
-        const graph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
-        const converted = reqCtx.measure("crossConvert", () => CrossConvert(graph));
-        if (converted instanceof Error) {
-            throw converted;
-        }
-        osmGraph = graph;
-        crossGraph = converted;
+    // グラフは 1 回だけ構築してパス間で共有する。
+    // 幅員の補完と視界の反映はパスごとに共有グラフの複製へ適用する (searchWithWidths)。
+    // 狭い道は削除せず、探索時に幅の下限で無視する (path_finder の minRoadWidth)。
+    const osmGraph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
+    const converted = reqCtx.measure("crossConvert", () => CrossConvert(osmGraph));
+    if (converted instanceof Error) {
+        throw converted;
+    }
+    const searchGraph = reqCtx.measure("fold2deg", () => fold2DegreeEdges(converted));
+    if (searchGraph instanceof Error) {
+        throw searchGraph;
     }
 
     // 国土地理院の幅員は、探索範囲全体ではなく経路の周りのタイルだけ使う (長い経路でタイル数の上限を超えないようにするため)。
@@ -188,7 +184,7 @@ export async function doPathFind(
     // 2. 見つかった経路の周りのタイルを足して、もう一度探索する (経路が変わったら、その周りのタイルも足して繰り返す)
     // 使うタイルは経路だけで決まり、キャッシュの有無には左右されない (取得に失敗したタイルを除く)
     // 制約: 探索は MAX_GSI_PASSES 回で打ち切るため、最後の探索で経路が変わった場合、その経路の一部は
-    // 幅員のタイルを取得していない区間を通る (幅不明の道は removeNarrowEdges で残るので、大型トラックでは狭い道を通りうる)。
+    // 幅員のタイルを取得していない区間を通る (幅不明の道は通行可能として残るので、大型トラックでは狭い道を通りうる)。
     // そのときは警告を出し、応答の widthCoverage (経路の区間のうち幅が分かる割合) が下がることで観測できる
     const startedAt = Date.now();
     const tiles = new Map<string, GsiTile>();
@@ -257,7 +253,7 @@ export async function doPathFind(
                 )
                 : Promise.resolve(null),
         ]);
-        result = searchWithWidths(reqCtx, { begin, end, parameters, profile, osmGraph, crossGraph, osmData, rawOsmData, bbox }, gsiSegments, obstacles);
+        result = searchWithWidths(reqCtx, { begin, end, parameters, profile, searchGraph, viewOsmGraph: osmGraph, rawOsmData, bbox }, gsiSegments, obstacles);
         if (!result.found) break;
 
         const coords = result.coords;
@@ -315,19 +311,13 @@ type SearchContext = {
     parameters: App.SearchParameters;
     profile: ModeProfile | undefined;
     /**
-     * モードで絞り込んだ地図データから作ったグラフ。
-     * 幅員で道を除去するモード (大型トラック) はループの中で作り直すため undefined になる。
-     * 幅員の補完をやり直すときの OSM の値の出どころでもある (パス間で共有しても壊さない)。
+     * 構築済みの探索用グラフ。パス間で共有し、毎パス複製してから変更するため壊れない。
      */
-    osmGraph: App.OSMGraph | undefined;
+    searchGraph: App.SearchGraph;
     /**
-     * 交差点変換済みのグラフ。
-     * 幅員で道を除去するモード (大型トラック) はループの中で作るため undefined になる。
-     * それ以外のモードは 1 回だけ作ってパス間で共有する。
+     * 交差点の見通しを計算するための変換前のグラフ (視線の脚の生成にだけ使う)
      */
-    crossGraph: App.CrossConvertedGraph | undefined;
-    /** モードで絞り込んだ地図データ (大型トラックのグラフをループの中で作り直すのに使う) */
-    osmData: App.OSMData;
+    viewOsmGraph: App.OSMGraph;
     /** 絞り込む前の地図データ (急カーブの交差点の判定に使う) */
     rawOsmData: App.OSMData;
     bbox: ReturnType<typeof getBoundaryBox>;
@@ -335,65 +325,44 @@ type SearchContext = {
 
 /**
  * 国土地理院の幅員を補い、PLATEAU の建物で交差点の視界スコアを補った地図で 1 回探索する
- * (幅員の補完・狭い道の除去でグラフを書き換えるため、毎回 osmData からグラフを作り直す)
+ * (共有グラフを直接書き換えると次のパスへ状態が残るため、パスごとに複製してから変更する)
  *
  * @param obstacles 指定の高さで切り出した建物 (null なら交差点の見通しを使わない)
  */
 function searchWithWidths(
     reqCtx: RequestContext,
-    { begin, end, parameters, profile, crossGraph: sharedCrossGraph, osmGraph, osmData, rawOsmData, bbox }: SearchContext,
+    { begin, end, parameters, profile, searchGraph, viewOsmGraph, rawOsmData, bbox }: SearchContext,
     gsiSegments: GsiRoadSegment[],
     obstacles: PlateauObstacleMap | null = null,
 ): PathFindResult {
-    let crossGraph: App.CrossConvertedGraph;
-    let viewOsmGraph: App.OSMGraph;
-    if (sharedCrossGraph && osmGraph) {
-        // 前のパスで補完した幅員を OSM の値に戻す (幅員で道は除去しないので、トポロジは変わらない)
-        for (const edge of Object.values(sharedCrossGraph.edges)) {
-            if (edge.type === "MapVCrossEdge") {
-                continue;
-            }
-            edge.width = osmGraph.edges[edge.id]?.width ?? null;
-        }
-        // 現在のタイル集合で幅員を補完し直す (単調に埋めるのではなく、毎回この時点の最良の対応を採る)
-        reqCtx.measure("gsiWidths", () => applyGsiWidths(sharedCrossGraph, new GsiRoadIndex(gsiSegments)));
-        crossGraph = sharedCrossGraph;
-        viewOsmGraph = osmGraph;
-    } else {
-        // 大型トラックは幅員で道を除去するので、幅員を入れてから交差点変換する (毎パス作り直す)
-        const graph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
-        // 国土地理院の幅員区分で、幅が分からない車道の幅を補う (取得できなかったタイルは幅なしのまま続行する)
-        reqCtx.measure("gsiWidths", () => applyGsiWidths(graph, new GsiRoadIndex(gsiSegments)));
-        // 大型トラックなど、幅の下限があるモードでは狭すぎる道を取り除く (幅が分からない道は残す)
-        const minRoadWidth = profile?.minRoadWidth;
-        if (minRoadWidth) {
-            reqCtx.measure("narrowEdges", () => removeNarrowEdges(graph, minRoadWidth));
-        }
-        const converted = reqCtx.measure("crossConvert", () => CrossConvert(graph));
-        if (converted instanceof Error) {
-            throw converted;
-        }
-        crossGraph = converted;
-        viewOsmGraph = graph;
-    }
+    // 共有グラフの複製にだけ属性を適用するため、前のパスの幅員や視界スコアは残らない
+    const mapData: App.SearchGraph = structuredClone(searchGraph);
+
+    // 現在のタイル集合で幅員を補完する (単調に埋めるのではなく、毎回この時点の最良の対応を採る)
+    reqCtx.measure("gsiWidths", () => applyGsiWidthsToSegments(mapData, new GsiRoadIndex(gsiSegments)));
 
     // 交差点の見通しを視界スコアに掛ける (建物の有無が分からない交差点はそのまま)
     if (obstacles && obstacles.coveredMeshes.size > 0) {
         const visibility = reqCtx.measure("intersectionView", () => computeIntersectionVisibility(viewOsmGraph, new ObstacleIndex(obstacles)));
-        const applied = reqCtx.measure("applyView", () => applyIntersectionVisibility(crossGraph, visibility));
+        const applied = reqCtx.measure("applyView", () => applyIntersectionVisibility(mapData, visibility));
         reqCtx.log(`plateau-view height=${obstacles.heightM} obstacles=${obstacles.obstacles.length} meshes=${obstacles.coveredMeshes.size} approaches=${visibility.size} crossEdges=${applied}`);
     }
-    const mapData = reqCtx.measure("fold2deg", () => fold2DegreeEdges(crossGraph));
-    if (mapData instanceof Error) {
-        throw mapData;
-    }
+
     if (Object.keys(mapData.edges).length === 0) {
         throw new Error("地図データを読み込み中です。少し待って再度お試しください");
     }
 
     // 孤立した小さな道路網 (敷地内の道など) に吸着すると経路が見つからないため、
-    // 最大連結成分のエッジだけを吸着の候補にする
-    const mainEdges = reqCtx.measure("component", () => largestComponentEdges(mapData));
+    // 最大連結成分のエッジだけを吸着の候補にする。
+    // 幅の下限より狭い辺は探索で使わないため、連結成分の計算からも除く。
+    const mainEdges = reqCtx.measure("component", () => {
+        const minRoadWidth = profile?.minRoadWidth;
+        const passableEdges = Object.fromEntries(
+            Object.entries(mapData.edges).filter(([, edge]) =>
+                !("segments" in edge) || isPassableByWidth(edge.segments, edge.direction, minRoadWidth)),
+        );
+        return largestComponentEdges({ nodes: mapData.nodes, edges: passableEdges });
+    });
     const { beginNodeId, endNodeId } = reqCtx.measure("split", () => ({
         beginNodeId: transientSplit(mapData, begin, mainEdges),
         endNodeId: transientSplit(mapData, end, mainEdges),
@@ -424,6 +393,7 @@ function searchWithWidths(
         highwayCostFactor: profile?.highwayCostFactor,
         scoring: profile?.scoring,
         speed: profile?.speed,
+        minRoadWidth: profile?.minRoadWidth,
     };
     const pathEdges = reqCtx.measure("pathFind", () => pathFind(mapData, parameters, [beginNodeId], [endNodeId], searchOptions));
     if (pathEdges.length <= 0) {

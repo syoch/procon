@@ -213,7 +213,7 @@ const MOTOR_SCORING: ScoringProfile = {
 
 /**
  * 大型トラック: すれ違いに余裕があるか (車幅 2.5m のため車より厳しくする)
- * 対面通行で 5.5m 未満の道は removeNarrowEdges で除いているので、3〜5.5m は主に一方通行の道
+ * 対面通行で 5.5m 未満の道は探索時に除外するので、3〜5.5m は主に一方通行の道
  */
 const TRUCK_SCORING: ScoringProfile = {
   widthScoreSteps: [

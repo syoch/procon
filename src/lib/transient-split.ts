@@ -1,4 +1,5 @@
 import { addEdge, addNode, removeEdge } from "./utils/graph";
+import { minKnownWidth } from "./road_width";
 
 /**
  * 点から線分への最短距離と、線分上の最も近い点 (射影点) を求める
@@ -161,21 +162,28 @@ export function transientSplit(graph: App.SearchGraph, point: App.Coordinate, al
     tags: segmentToSplit.tags,
   };
 
+  const segments1 = [
+    ...edge.segments.slice(0, nearestEdge.segment_index),
+    newSegment1
+  ];
+  const segments2 = [
+    newSegment2,
+    ...edge.segments.slice(nearestEdge.segment_index + 1)
+  ];
+
   const newEdge1 = {
     id: newEdgeId1,
     begin: edge.begin,
     end: nodeId,
     direction: edge.direction,
-    segments: [
-      ...edge.segments.slice(0, nearestEdge.segment_index),
-      newSegment1
-    ],
+    segments: segments1,
 
     ...edge.type === "ComputedEdge" ? {
       type: "ComputedEdge" as const,
       width_score: edge.width_score,
       view_score: edge.view_score,
       mix_score: edge.mix_score,
+      min_known_width: minKnownWidth(segments1),
     } : {
       type: "FoldedEdge" as const,
     }
@@ -186,15 +194,13 @@ export function transientSplit(graph: App.SearchGraph, point: App.Coordinate, al
     begin: nodeId,
     end: edge.end,
     direction: edge.direction,
-    segments: [
-      newSegment2,
-      ...edge.segments.slice(nearestEdge.segment_index + 1)
-    ],
+    segments: segments2,
     ...edge.type === "ComputedEdge" ? {
       type: "ComputedEdge" as const,
       width_score: edge.width_score,
       view_score: edge.view_score,
       mix_score: edge.mix_score,
+      min_known_width: minKnownWidth(segments2),
     } : {
       type: "FoldedEdge" as const,
     }

@@ -51,6 +51,7 @@ function computedEdge(
 		view_score: 1,
 		width_score: 1,
 		mix_score: 1,
+		min_known_width: 3,
 	};
 }
 

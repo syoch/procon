@@ -120,7 +120,7 @@ function guidance(ways: Pt[][], begin: Pt, end: Pt, wayTags?: Record<string, str
 
 	for (const id of edgeIds) {
 		if (g.edges[id].type === "MapVCrossEdge") continue;
-		g.edges[id] = { ...g.edges[id], type: "ComputedEdge", view_score: 1, width_score: 1, mix_score: 1 } as App.ComputedEdge;
+		g.edges[id] = { ...g.edges[id], type: "ComputedEdge", view_score: 1, width_score: 1, mix_score: 1, min_known_width: null } as App.ComputedEdge;
 	}
 
 	return { g, beginNode, edgeIds, info: buildInformationGraph(g, edgeIds, beginNode) };

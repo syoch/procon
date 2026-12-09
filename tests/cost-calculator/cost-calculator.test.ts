@@ -76,4 +76,13 @@ describe("CalculateCost: 平均幅員を混在スコアに使う", () => {
     if (cost instanceof Error) throw new Error("unexpected");
     expect(cost.mix_score).toBe(0.3);
   });
+  test("既知の幅員の最小値を記録する", () => {
+    const cost = CalculateCost(folded("residential", [8, 2, null], null), car);
+    if (cost instanceof Error) throw new Error("unexpected");
+    expect(cost.min_known_width).toBe(2);
+
+    const unknown = CalculateCost(folded("residential", [null, null], null), car);
+    if (unknown instanceof Error) throw new Error("unexpected");
+    expect(unknown.min_known_width).toBeNull();
+  });
 });
