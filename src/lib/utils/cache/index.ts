@@ -31,28 +31,30 @@ export function cachedFetcher<Query, Data>(
   cacheManagers: CacheManager<Query, Data>[],
   fetcher: DataFetcher<Query, Data>
 ) {
-  return {
-    async fetch(query: Query) {
-      for (const cacheManager of cacheManagers) {
-        const cached = await cacheManager.read(query);
-        if (cached !== null) {
-          return cached;
-        }
+  async function instantFetch(query: Query) {
+    for (const cacheManager of cacheManagers) {
+      const cached = await cacheManager.read(query);
+      if (cached !== null) {
+        return cached;
       }
-      const data = await fetcher.fetch(query);
-      for (const cacheManager of cacheManagers) {
-        await cacheManager.save(query, data);
-      }
-      return data;
-    },
-    async instantFetch(query: Query) {
-      for (const cacheManager of cacheManagers) {
-        const cached = await cacheManager.read(query);
-        if (cached !== null) {
-          return cached;
-        }
-      }
-      return await fetcher.instantFetch(query);
     }
+    return await fetcher.instantFetch(query);
+  }
+
+  async function fetch(query: Query) {
+    const cached = await instantFetch(query);
+    if (cached !== null) {
+      return cached;
+    }
+
+    const data = await fetcher.fetch(query);
+    for (const cacheManager of cacheManagers) {
+      await cacheManager.save(query, data);
+    }
+    return data;
+  }
+  return {
+    fetch,
+    instantFetch
   }
 }
