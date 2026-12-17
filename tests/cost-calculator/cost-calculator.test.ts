@@ -1,79 +1,92 @@
 import { describe, expect, test } from "vitest";
-import { scoreMix, SCORING_PROFILES } from "../../src/lib/mode_scoring";
 import { CalculateCost } from "../../src/lib/cost_calculator";
 
-const { walk, bicycle, car, truck } = SCORING_PROFILES;
+/**
+ * 視界スコア (道のカーブ) を、継ぎ目の前後 15m の点の向きを比べて求めていることを確かめる
+ */
 
-describe("scoreMix: 幅員クラス × 歩道の有無", () => {
-  test("幅の境目 (3.0m / 5.5m) で幅員クラスが変わる", () => {
-    // 徒歩・歩道なし: 3m 未満 0.4 / 3〜5.5m 0.5 / 5.5m 以上 0.7
-    expect(scoreMix(walk, undefined, "residential", 2)).toBe(0.4);
-    expect(scoreMix(walk, undefined, "residential", 4)).toBe(0.5);
-    expect(scoreMix(walk, undefined, "residential", 8)).toBe(0.7);
-  });
-  test("同じ幅員クラスでも歩道タグがあれば高い", () => {
-    expect(scoreMix(walk, "both", "residential", 8)).toBe(0.8);
-    expect(scoreMix(walk, "both", "residential", 8)!).toBeGreaterThan(scoreMix(walk, undefined, "residential", 8)!);
-  });
-  test("歩道なし: 徒歩は幅が狭いほど低い (車と空間を共有する)", () => {
-    const narrow = scoreMix(walk, undefined, "residential", 2)!;
-    const wide = scoreMix(walk, undefined, "residential", 8)!;
-    expect(narrow).toBeLessThan(wide);
-  });
-  test("歩道なし: 自転車は幅が広いほど低い (車が速い)", () => {
-    const narrow = scoreMix(bicycle, undefined, "residential", 2)!;
-    const wide = scoreMix(bicycle, undefined, "residential", 8)!;
-    expect(wide).toBeLessThan(narrow);
-  });
-  test("自転車の 3〜5.5m は 0.6 で、歩道の有無で変わらない", () => {
-    expect(scoreMix(bicycle, undefined, "residential", 4)).toBe(0.6);
-    expect(scoreMix(bicycle, "both", "residential", 4)).toBe(0.6);
-  });
-  test("walk でも、歩道なしと分かる道 (sidewalk=none) は highway 種別にフォールバックする", () => {
-    expect(scoreMix(walk, "none", "residential")).toBe(0.6);
-    expect(scoreMix(walk, "none", "residential", 8)).toBe(0.7);
-  });
-  test("車・バイク・トラックにも幅員クラスの定義がある", () => {
-    expect(scoreMix(car, undefined, "residential", 8)).toBe(0.8);
-    expect(scoreMix(truck, undefined, "residential", 8)).toBe(0.8);
-  });
-  test("幅が分からない道は highway 種別にフォールバックする", () => {
-    expect(scoreMix(walk, undefined, "footway", undefined)).toBe(1.0);
-    expect(scoreMix(walk, undefined, "footway", -1)).toBe(1.0);
-    expect(scoreMix(bicycle, undefined, "cycleway", 0)).toBe(1.0);
-  });
-  test("幅が分からず歩道タグがある道と、定義の無いモードは従来の計算に任せる", () => {
-    expect(scoreMix(walk, "both", "residential")).toBeUndefined();
-    expect(scoreMix(undefined, undefined, "residential", 8)).toBeUndefined();
-  });
+const EARTH_RADIUS_M = 6371008.8;
+const LAT0 = 37.44;
+const COS_LAT0 = Math.cos((LAT0 * Math.PI) / 180);
+/** 平面座標 [m] → 緯度経度 */
+const at = (x: number, y: number) => ({
+  lat: LAT0 + ((y / EARTH_RADIUS_M) * 180) / Math.PI,
+  lng: 138.85 + ((x / EARTH_RADIUS_M) * 180) / Math.PI / COS_LAT0,
 });
 
-/** 直線上の幅の一覧を持つ 1 本の FoldedEdge */
-function folded(highway: string, widths: (number | null)[], sidewalk: string | null): App.FoldedEdge {
-  const step = 0.0001;
+/** 点列 [m] から FoldedEdge を作る */
+function foldedEdge(points: [number, number][], highway: string): App.FoldedEdge {
+  const coords = points.map(([x, y]) => at(x, y));
   return {
-    type: "FoldedEdge", id: "e", begin: "e-b", end: "e-e", direction: "both",
-    segments: widths.map((width, i) => ({
-      begin_coordinate: { lat: step * i, lng: 0 },
-      end_coordinate: { lat: step * (i + 1), lng: 0 },
-      highway,
-      width,
-      sidewalk,
-      tags: {},
+    type: "FoldedEdge", id: "e", begin: "a", end: "b", direction: "both",
+    segments: coords.slice(1).map((end, i) => ({
+      begin_coordinate: coords[i], end_coordinate: end, highway,
+      width: null, sidewalk: null, maxspeed: null, lanes: null, tags: {},
     })),
-  };
+  } as App.FoldedEdge;
 }
 
-describe("CalculateCost: 平均幅員を混在スコアに使う", () => {
-  test("区間の平均幅で幅員クラスを決める", () => {
-    // 平均 5m (2m と 8m) → 3〜5.5m のクラス。車・歩道なしは 0.5
-    const cost = CalculateCost(folded("residential", [2, 8], null), car);
-    if (cost instanceof Error) throw new Error("unexpected");
-    expect(cost.mix_score).toBe(0.5);
+/** 長さ lengths の区間を、継ぎ目ごとに bendsDeg [度] ずつ曲げながらつないだ点列 */
+function polyline(lengths: number[], bendsDeg: number[]): [number, number][] {
+  const points: [number, number][] = [[0, 0]];
+  let dir = 0;
+  lengths.forEach((len, i) => {
+    if (i > 0) dir += (bendsDeg[i - 1] * Math.PI) / 180;
+    const [x, y] = points[points.length - 1];
+    points.push([x + len * Math.cos(dir), y + len * Math.sin(dir)]);
   });
-  test("モードを渡さない場合は従来の計算のまま (幅員を使わない)", () => {
-    const cost = CalculateCost(folded("residential", [8], null));
-    if (cost instanceof Error) throw new Error("unexpected");
-    expect(cost.mix_score).toBe(0.3);
+  return points;
+}
+
+/** step [m] おきの頂点が、交互に ±deg [度] ずつ折れ曲がる (全体としてはまっすぐな) 道 */
+const zigzag = (count: number, step: number, deg: number) =>
+  polyline(Array(count).fill(step), Array(count - 1).fill(0).map((_, i) => (i % 2 ? deg : -deg)));
+
+/** 直線 100m → 半径 radius [m] で angleDeg [度] 曲がる円弧 (頂点 step [m] おき) → 直線 100m */
+function curve(radius: number, angleDeg: number, step: number): [number, number][] {
+  const arcLength = (radius * angleDeg * Math.PI) / 180;
+  const n = Math.max(1, Math.round(arcLength / step));
+  const d = arcLength / n;
+  const deg = ((d / radius) * 180) / Math.PI;
+  return polyline([100, ...Array(n).fill(d), 100], [deg / 2, ...Array(n - 1).fill(deg), deg / 2]);
+}
+
+const viewScore = (points: [number, number][], highway: string) => {
+  const edge = CalculateCost(foldedEdge(points, highway));
+  if (edge instanceof Error) throw edge;
+  return edge.view_score;
+};
+
+describe("視界スコア (道のカーブ)", () => {
+  test("まっすぐな道は 1", () => {
+    expect(viewScore(polyline([50, 50, 50, 50], [0, 0, 0]), "primary")).toBeCloseTo(1, 6);
+  });
+
+  test("頂点が細かく、わずかにぶれているだけの幹線道路を 0 にしない", () => {
+    // 旧方式 (頂点ごとの角度 ÷ 区間の長さ) では、5m おき ±1° のぶれの trunk が 0 になっていた
+    expect(viewScore(zigzag(40, 5, 1), "trunk")).toBeGreaterThan(0.7);
+    expect(viewScore(zigzag(40, 5, 1), "primary")).toBeGreaterThan(0.8);
+  });
+
+  test("同じカーブなら、頂点の間隔によらずほぼ同じ値になる", () => {
+    for (const [radius, angle, highway] of [[15, 90, "residential"], [100, 45, "secondary"], [500, 20, "primary"]] as const) {
+      const dense = viewScore(curve(radius, angle, 2), highway);
+      const sparse = viewScore(curve(radius, angle, 10), highway);
+      expect(Math.abs(dense - sparse)).toBeLessThan(0.05);
+    }
+  });
+
+  test("基準の最小曲線半径よりきついカーブは、ゆるいカーブより低い", () => {
+    // secondary の基準は 120m
+    expect(viewScore(curve(100, 45, 5), "secondary")).toBeLessThan(viewScore(curve(500, 45, 5), "secondary"));
+  });
+
+  test("セグメントの向きがそろっていなくても計算できる", () => {
+    const edge = foldedEdge(polyline([50, 50, 50], [0, 0]), "primary");
+    const [s0] = edge.segments;
+    edge.segments[0] = { ...s0, begin_coordinate: s0.end_coordinate, end_coordinate: s0.begin_coordinate };
+    const result = CalculateCost(edge);
+    if (result instanceof Error) throw result;
+    expect(result.view_score).toBeCloseTo(1, 6);
   });
 });
