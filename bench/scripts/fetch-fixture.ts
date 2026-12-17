@@ -1,7 +1,7 @@
 /**
  * フィクスチャを `OSM_CACHE_DIR` に用意する。
  *
- * 取得は本番と同じ `requireOSMData` を通すので、セルへの分割・問い合わせ・保存は
+ * 取得は本番と同じ `getOsmDataFetcher` を通すので、セルへの分割・問い合わせ・保存は
  * 本番と同じ経路になる。1 クエリが 504 を返すときは全体を取り直す。
  * 全セルが揃っていれば何もしない。
  *
@@ -9,14 +9,12 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { requireOSMData } from "../../src/lib/osm/index";
-import { getCacheManager } from "../../src/lib/osm/fs-cache-manager";
-import { overpassFetcher } from "../../src/lib/osm/osm-fetcher";
+import { getOsmDataFetcher } from "../../src/lib/osm/index";
+import { getOsmFsCache } from "../../src/lib/osm/cache";
 import { divideBoundary, type Boundary } from "../../src/lib/osm/boundary";
-import { RequestContext } from "../../src/lib/tracing/requestContext";
 import { readFixtureStats } from "../lib/data";
 
-const cacheManager = getCacheManager();
+const cacheManager = getOsmFsCache();
 
 /**
  * 取得する領域（長岡市中心部）。
@@ -62,13 +60,13 @@ async function missingCells(cells: Boundary[]): Promise<Boundary[]> {
 /**
  * 全セルを取得する。
  *
- * 取得は `requireOSMData` に任せるので、1 クエリにまとめる判断は本番と共有する。
+ * 取得は `getOsmDataFetcher` に任せるので、1 クエリにまとめる判断は本番と共有する。
  * 失敗したときだけ取り直し、キャッシュに残ったセルは次の取り直しで `read` が飛ばす。
  */
 async function fetchFixture(cells: Boundary[]): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
-      await requireOSMData(new RequestContext(new Date(), "POST", "/bench"), BOUNDARY, cacheManager, overpassFetcher);
+      await getOsmDataFetcher().fetch(BOUNDARY);
       return;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

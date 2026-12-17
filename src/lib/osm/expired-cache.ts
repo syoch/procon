@@ -1,7 +1,7 @@
 import { boundaryCovers, simplifyBoundaries, type Boundary } from "./boundary";
 import { isSelfHostedBoundary } from "./endpoint-routing";
 import { isOSMData, trimOSMData } from "./osm-data";
-import type { OSMFetcher } from "./types";
+import type { OSMFetcher } from "./osm-fetcher";
 import { MAX_OSM_CELLS } from "./limits";
 import type { CachedEntry } from "$lib/utils/cache/fsCacheManager";
 

@@ -13,11 +13,12 @@ export interface CacheManager<Query, Data> {
 /**
  * データを取得する関数の型
  */
-export interface DataFetcher<Query, Data> {
-  // 基底 fetch() とキャッシュの両方からデータを取得する
+export interface Fetcher<Query, Data> {
   fetch: (query: Query) => Promise<Data>;
+}
 
-  // キャッシュのみからデータを取得する。キャッシュに無ければ null を返す
+/** キャッシュのみからデータを取得できる Fetcher */
+export interface DataFetcher<Query, Data> extends Fetcher<Query, Data> {
   instantFetch: (query: Query) => Promise<Data | null>;
 }
 
@@ -61,24 +62,10 @@ export function cachedFetcher<Query, Data>(
 
 export function switchFetcher<Query, Data1, Data2, Data>(
   condition: (query: Query) => boolean,
-  fetcher1: DataFetcher<Query[], Data1>,
-  fetcher2: DataFetcher<Query[], Data2>,
+  fetcher1: Fetcher<Query[], Data1>,
+  fetcher2: Fetcher<Query[], Data2>,
   merger: (query: Query[], x: Data1, y: Data2) => Data,
-): DataFetcher<Query[], Data> {
-  async function instantFetch(queries: Query[]) {
-    const query1 = queries.filter(condition);
-    const query2 = queries.filter(q => !condition(q));
-    const [cached1, cached2] = await Promise.all([
-      fetcher1.instantFetch(query1),
-      fetcher2.instantFetch(query2)
-    ]);
-
-    if (cached1 === null || cached2 === null) {
-      return null;
-    }
-    return merger(queries, cached1, cached2);
-  }
-
+): Fetcher<Query[], Data> {
   async function fetch(queries: Query[]) {
     const query1 = queries.filter(condition);
     const query2 = queries.filter(q => !condition(q));
@@ -89,39 +76,37 @@ export function switchFetcher<Query, Data1, Data2, Data>(
     return merger(queries, data1, data2);
   }
 
-  return {
-    fetch,
-    instantFetch
-  }
+  return { fetch };
 }
 
 export function ongoingDedupedFetcher<Query, Data, MergeResult>(
-  fetcher: DataFetcher<Query[], Data>,
+  fetcher: Fetcher<Query[], Data>,
   merge: (x: Data[], y: Data | null) => MergeResult,
-): DataFetcher<Query[], MergeResult> {
-  const ongoingFetches = new Map<Query, Promise<Data>>();
-
-  async function instantFetch(query: Query[]) {
-    return merge([], await fetcher.instantFetch(query));
-  }
+  toKey: (query: Query) => string = (query) => String(query),
+): Fetcher<Query[], MergeResult> {
+  const ongoingFetches = new Map<string, Promise<Data>>();
 
   async function fetch(query: Query[]) {
-    const ongoing = query.map(q => ongoingFetches.get(q));
+    const keys = query.map(toKey);
+    const ongoing = keys.map(key => ongoingFetches.get(key));
     if (ongoing.every(p => p !== undefined)) {
-      let ongoingData = await Promise.all(ongoing) as Data[];
+      const ongoingData = await Promise.all(ongoing) as Data[];
       return merge(ongoingData, null);
     }
-    const missingQueries = query.filter((q, i) => ongoing[i] === undefined);
+    const missingQueries = query.filter((_, i) => ongoing[i] === undefined);
+    const missingKeys = missingQueries.map(toKey);
 
     const promise = fetcher.fetch(missingQueries);
     const [data, ...ongoingData] = await Promise.all([
       (async () => {
-        missingQueries.forEach(q => ongoingFetches.set(q, promise));
+        missingKeys.forEach(key => ongoingFetches.set(key, promise));
         try {
-          let data = await promise;
-          return data;
+          return await promise;
         } finally {
-          missingQueries.forEach(q => ongoingFetches.delete(q));
+          // 同じキーに別の取得が登録されていても、それを消さない
+          missingKeys.forEach(key => {
+            if (ongoingFetches.get(key) === promise) ongoingFetches.delete(key);
+          });
         }
       })(),
       ...ongoing.filter(p => p !== undefined)
@@ -129,18 +114,15 @@ export function ongoingDedupedFetcher<Query, Data, MergeResult>(
     return merge(ongoingData, data);
   }
 
-  return {
-    fetch,
-    instantFetch
-  }
+  return { fetch };
 }
 
 export function cachedArrayFetcher<Query, Data, FetchResult, MergeResult>(
   caches: CacheManager<Query, Data>[],
-  fetcher: DataFetcher<Query[], FetchResult>,
+  fetcher: Fetcher<Query[], FetchResult>,
   merge: (x: Data[], y: FetchResult | null) => MergeResult,
   transformForCache: (queries: Query[], data: FetchResult) => [Query, Data][]
-): DataFetcher<Query[], MergeResult> {
+): Fetcher<Query[], MergeResult> {
   async function fetch(queries: Query[]) {
     const queriesToFetch: Query[] = []
     const cachedData: Data[] = [];
@@ -176,67 +158,18 @@ export function cachedArrayFetcher<Query, Data, FetchResult, MergeResult>(
     return mergedData;
   }
 
-  async function instantFetch(queries: Query[]) {
-    const cachedData: Data[] = [];
-
-    class CacheMissError extends Error { }
-
-    try {
-      await Promise.all(queries.map(query => (async () => {
-        let cached = null;
-        for (const cache of caches) {
-          cached = await cache.read(query);
-          if (cached !== null) {
-            cachedData.push(cached);
-            break;
-          }
-        }
-        if (cached === null) {
-          throw new CacheMissError();
-        }
-      })()))
-    } catch (e) {
-      if (!(e instanceof CacheMissError)) {
-        throw e;
-      }
-      return null;
-    }
-
-
-    const fetcherInstantData = await fetcher.instantFetch(queries);
-    if (fetcherInstantData !== null) {
-      return merge(cachedData, fetcherInstantData);
-    }
-
-    return merge(cachedData, null);
-  }
-
-  return {
-    fetch,
-    instantFetch
-  }
+  return { fetch };
 }
 
 export function mapFetcher<QueryFrom, DataFrom, QueryTo, DataTo>(
-  fetcher: DataFetcher<QueryTo, DataTo>,
+  fetcher: Fetcher<QueryTo, DataTo>,
   mapQuery: (query: QueryFrom) => QueryTo,
   mapData: (query: QueryFrom, data: DataTo) => DataFrom
-): DataFetcher<QueryFrom, DataFrom> {
-  async function instantFetch(query: QueryFrom) {
-    const data = await fetcher.instantFetch(mapQuery(query));
-    if (data === null) {
-      return null;
-    }
-    return mapData(query, data);
-  }
-
+): Fetcher<QueryFrom, DataFrom> {
   async function fetch(query: QueryFrom) {
     const data = await fetcher.fetch(mapQuery(query));
     return mapData(query, data);
   }
 
-  return {
-    fetch,
-    instantFetch
-  }
+  return { fetch };
 }

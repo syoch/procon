@@ -1,60 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
-import type { Boundary } from "../../src/lib/osm/boundary";
-import {
-    parseCoverage,
-    routeBoundaries,
-} from "../../src/lib/osm/endpoint-routing";
-
-/** セル 1 つ分の長方形 (1/64°) */
-function cell(minLat: number, minLng: number): Boundary {
-    const d = 1 / 64;
-    return { minLat, minLng, maxLat: minLat + d, maxLng: minLng + d };
-}
-
-describe("routeBoundaries", () => {
-    const coverage: Boundary = { minLat: 30, minLng: 130, maxLat: 40, maxLng: 140 };
-
-    test("カバレッジが null なら全て fallback (後方互換)", () => {
-        const cells = [cell(35, 135), cell(36, 136)];
-        expect(routeBoundaries(cells, null)).toEqual({ selfHosted: [], fallback: cells });
-    });
-
-    test("完全に内は selfHosted", () => {
-        const c = cell(35, 135);
-        expect(routeBoundaries([c], coverage)).toEqual({ selfHosted: [c], fallback: [] });
-    });
-
-    test("完全に外は fallback", () => {
-        const c = cell(20, 120);
-        expect(routeBoundaries([c], coverage)).toEqual({ selfHosted: [], fallback: [c] });
-    });
-
-    test("跨ぐ長方形は分割せず丸ごと fallback", () => {
-        // カバレッジの南西の角をまたぐ 1 セル
-        const straddle: Boundary = { minLat: 29.9, minLng: 129.9, maxLat: 30.1, maxLng: 130.1 };
-        expect(routeBoundaries([straddle], coverage)).toEqual({ selfHosted: [], fallback: [straddle] });
-    });
-
-    test("内と外の混在を振り分ける", () => {
-        const inside = cell(35, 135);
-        const outside = cell(20, 120);
-        expect(routeBoundaries([inside, outside], coverage)).toEqual({
-            selfHosted: [inside],
-            fallback: [outside],
-        });
-    });
-
-    test("日本全体のカバレッジで、長岡は内・国外は外", () => {
-        const japan: Boundary = { minLat: 23.984375, minLng: 122.875, maxLat: 45.625, maxLng: 154.015625 };
-        const nagaoka = cell(37.421875, 138.84375);
-        const overseas = cell(48.8566, 2.3522); // パリ付近
-        expect(routeBoundaries([nagaoka, overseas], japan)).toEqual({
-            selfHosted: [nagaoka],
-            fallback: [overseas],
-        });
-    });
-});
+import { parseCoverage } from "../../src/lib/osm/endpoint-routing";
 
 describe("parseCoverage", () => {
     test("正しい値", () => {

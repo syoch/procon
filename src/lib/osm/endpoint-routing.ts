@@ -1,52 +1,7 @@
 import { boundaryCovers, type Boundary } from "./boundary";
 import { env } from "$env/dynamic/private";
 
-/**
- * セル（厳密にはセルの集合である長方形）を、自前 Overpass の担当と
- * 外部ミラーの担当に振り分ける。
- *
- * **セルは分割しない。** 1 つの長方形は丸ごとどちらか一方へ送る。
- * 部分的な取得が起きないので、部分セルができる余地がない。
- *
- * ```text
- * 完全にカバレッジ内   -> 自前
- * 完全に外             -> 外部
- * カバレッジを跨ぐ     -> 外部（丸ごと）
- * ```
- *
- * 跨ぐ長方形はカバレッジの縁にしか出ない。日本の bbox の縁は大半が海なので、
- * 外部へ回しても実害が小さい。
- */
-export type RoutedBoundaries = {
-    /** カバレッジに完全に含まれる。自前 `OSM_SELF_HOSTED_ENDPOINT` が担当する */
-    selfHosted: Boundary[];
-    /** カバレッジの外、跨ぐもの、またはカバレッジ未設定。`OVERPASS_ENDPOINT` が担当する */
-    fallback: Boundary[];
-};
-
-/**
- * 各 boundary をカバレッジの内外に振り分ける。**分割はしない。**
- *
- * `coverage` が null なら全て fallback に回す。
- * これが `OSM_SELF_HOSTED_ENDPOINT` 未設定時の現行挙動（後方互換）になる。
- */
-export function routeBoundaries(boundaries: Boundary[], coverage: Boundary | null): RoutedBoundaries {
-    if (coverage === null) {
-        return { selfHosted: [], fallback: [...boundaries] };
-    }
-    const selfHosted: Boundary[] = [];
-    const fallback: Boundary[] = [];
-    for (const boundary of boundaries) {
-        if (boundaryCovers(coverage, boundary)) {
-            selfHosted.push(boundary);
-        } else {
-            fallback.push(boundary);
-        }
-    }
-    return { selfHosted, fallback };
-}
-
-export type SelfHostedConfig = { endpoint: string; coverage: Boundary };
+type SelfHostedConfig = { endpoint: string; coverage: Boundary };
 
 /** `selfHostedConfig` の結果。同じ設定の間は再計算しない */
 let selfHostedCache: { key: string; value: SelfHostedConfig | null } | null = null;

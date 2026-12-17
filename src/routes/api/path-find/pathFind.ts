@@ -8,28 +8,25 @@ import { CrossConvert } from '$lib/cross_transform';
 import { transformOSMMapToOSMGraph } from '$lib/osm/graph';
 import { fold2DegreeEdges } from '$lib/fold2degree';
 
-import { requireOSMData } from '$lib/osm';
-import { overpassFetcher } from '$lib/osm/osm-fetcher';
+import { getOsmDataFetcher } from '$lib/osm';
 import { trimOSMDataByMode, trimOSMDataByWayHighway } from '$lib/osm/osm-data';
 import { distanceOf } from '$lib/utils/haversine';
 import { travelTimeSeconds } from './travel_speed';
 import { applyGsiWidthsToSegments, GsiRoadIndex, isPassableByWidth, measureSegmentsWidthCoverage } from '$lib/road_width';
-import { validateGsiRoadTile, type GsiRoadSegment } from '$lib/gsi/parse';
-import { GSI_FETCH_BUDGET_MS, GSI_TILE_ZOOM, MAX_GSI_TILES, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, type GsiTile } from '$lib/gsi';
+import type { GsiRoadSegment } from '$lib/gsi/parse';
+import { GSI_FETCH_BUDGET_MS, MAX_GSI_TILES, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, type GsiTile } from '$lib/gsi';
+import { getGsiFsCache, getGsiTableCache } from '$lib/gsi/cache';
 import { fetchGsiRoadTile } from '$lib/gsi/gsi-fetcher';
 import { meshesAlongPath, MAX_PLATEAU_MESHES, PLATEAU_FETCH_BUDGET_MS, requirePlateauObstacles, VIEW_HEIGHT_M, type PlateauObstacleMap } from '$lib/plateau';
 import { fetchPlateauMesh, isPlateauEnabled } from '$lib/plateau/plateau-fetcher';
+import { getPlateauFsCache, getPlateauTableCache } from '$lib/plateau/cache';
+import { cachedFetcher, type DataFetcher } from '$lib/utils/cache';
+import type { PlateauMeshData } from '$lib/plateau/parse';
 import { applyIntersectionVisibility, computeIntersectionVisibility, ObstacleIndex } from '$lib/intersection_view';
 import type { RequestContext } from '$lib/tracing/requestContext';
 import { getBoundaryBox } from '$lib/osm/path-boundary';
 import type { PathFindResult } from '$lib/api/path-find';
 import { buildInformationGraph } from './infoGraph';
-import type { OSMCacheManager } from '$lib/osm/types';
-import { cachedFetcher, TableCache } from '$lib/utils/cache';
-import { validatePlateauMesh, type PlateauMeshData } from '$lib/plateau/parse';
-import { FSCacheManager } from '$lib/utils/cache/fsCacheManager';
-import { env } from "$env/dynamic/private";
-import { join } from 'path';
 
 /**
  * 始点・終点を道に吸着したときに許すずれの上限 [m]
@@ -37,22 +34,19 @@ import { join } from 'path';
  */
 export const MAX_SNAP_DISTANCE_M = 200;
 
-/** OSM のキャッシュと同じディレクトリの下の plateau/ に保存する */
-function getPlateauCacheDir(): string {
-    const cacheDir = env.OSM_CACHE_DIR;
-    if (!cacheDir) {
-        throw new Error("OSM_CACHE_DIR 環境変数が設定されていません");
-    }
-    return join(cacheDir, "plateau");
+let gsiFetcher: DataFetcher<GsiTile, GsiRoadSegment[]> | undefined;
+let plateauFetcher: DataFetcher<string, PlateauMeshData> | undefined;
+
+/** GSI の取得 fetcher。キャッシュは解決済みのものを組み合わせる */
+function getGsiFetcher(): DataFetcher<GsiTile, GsiRoadSegment[]> {
+    gsiFetcher ??= cachedFetcher([getGsiTableCache(), getGsiFsCache()], fetchGsiRoadTile);
+    return gsiFetcher;
 }
 
-/** OSM のキャッシュと同じディレクトリの下の gsi/ に保存する */
-function getGsiCacheDir(): string {
-    const cacheDir = env.OSM_CACHE_DIR;
-    if (!cacheDir) {
-        throw new Error("OSM_CACHE_DIR 環境変数が設定されていません");
-    }
-    return join(cacheDir, "gsi");
+/** PLATEAU の取得 fetcher。キャッシュは解決済みのものを組み合わせる */
+function getPlateauFetcher(): DataFetcher<string, PlateauMeshData> {
+    plateauFetcher ??= cachedFetcher([getPlateauTableCache(), getPlateauFsCache()], fetchPlateauMesh);
+    return plateauFetcher;
 }
 
 
@@ -152,7 +146,6 @@ export async function doPathFind(
     end: App.Coordinate,
     parameters: App.SearchParameters,
     wayHighway: string[],
-    cacheManager: OSMCacheManager,
     mode?: ModeId,
 ): Promise<PathFindResult> {
     if (!begin || !end) {
@@ -160,7 +153,7 @@ export async function doPathFind(
     }
 
     const bbox = getBoundaryBox(begin, end);
-    const rawOsmData = await requireOSMData(reqCtx, bbox, cacheManager, overpassFetcher);
+    const rawOsmData = await getOsmDataFetcher().fetch(bbox);
     const profile = mode ? MODE_PROFILES[mode] : undefined;
     // mode 指定時はモードのルールで、未指定時は従来どおり highway 種別だけで絞り込む
     const osmData = profile
@@ -196,44 +189,8 @@ export async function doPathFind(
     const plateauEnabled = isPlateauEnabled();
     const meshes = new Set<string>(plateauEnabled ? [...meshesAlongPath([begin]), ...meshesAlongPath([end])] : []);
     const plateauDeadline = Date.now() + PLATEAU_FETCH_BUDGET_MS;
-    const plateauFetcher = cachedFetcher([
-        /**
-        * メモリに持つメッシュ数の上限 (仮の値)。
-        * 探索 1 回の最大メッシュ数 (MAX_PLATEAU_MESHES) の 2 倍とした
-        */
-        new TableCache<string, PlateauMeshData>(256),
-
-        new FSCacheManager(
-            getPlateauCacheDir,
-            (mesh: string) => `${mesh}.json`,
-            fname => fname.endsWith(".json") ? fname.slice(0, -5) : null,
-            validatePlateauMesh
-        )
-    ], fetchPlateauMesh);
-
-    const gsiFetcher = cachedFetcher([
-        /**
-        * メモリに持つタイル数の上限 (仮の値)。超えたら最も長く使われていないタイルから捨てる (ファイルのキャッシュは残る)
-        * 探索 1 回の最大タイル数 (MAX_GSI_TILES) の 2 倍とした
-        */
-        new TableCache<GsiTile, GsiRoadSegment[]>(2048),
-
-        new FSCacheManager<GsiTile, GsiRoadSegment[]>(
-            getGsiCacheDir,
-            (tile) => `${GSI_TILE_ZOOM}-${tile.x}-${tile.y}.json`,
-            fname => fname.endsWith(".json") ? (() => {
-                const parts = fname.slice(0, -5).split("-");
-                if (parts.length !== 3) return null;
-                const [zoomStr, xStr, yStr] = parts;
-                const zoom = parseInt(zoomStr);
-                const x = parseInt(xStr);
-                const y = parseInt(yStr);
-                if (isNaN(zoom) || isNaN(x) || isNaN(y)) return null;
-                return { zoom, x, y };
-            })() : null,
-            validateGsiRoadTile
-        )
-    ], fetchGsiRoadTile);
+    const plateauFetcher = getPlateauFetcher();
+    const gsiFetcher = getGsiFetcher();
 
     let result: PathFindResult;
     let pass = 1;
@@ -300,8 +257,8 @@ export async function doPathFind(
  * - 3 回目はその「ずれ」の分を補う。3 回目でも足りない場合は警告を出す (経路のほとんどは幅員つきで探索済み)
  * 回数を減らす・増やすときの目安:
  * - 1 回ごとにグラフ構築と経路探索をやり直すので、探索の時間はおおむね回数に比例する (ログの ms で確認できる)
- * - 使うタイルは全部の回を通して MAX_GSI_TILES (1024 枚) まで。メモリのキャッシュ (gsi/fs-cache-manager.ts の
- *   MAX_MEMORY_TILES = 2048 枚) はその 2 倍なので、回数を増やしても 1 回の検索で触れるタイルはメモリに収まる
+ * - 使うタイルは全部の回を通して MAX_GSI_TILES (1024 枚) まで。メモリのキャッシュ (TableCache の 2048 枚) は
+ *   その 2 倍なので、回数を増やしても 1 回の検索で触れるタイルはメモリに収まる
  */
 export const MAX_GSI_PASSES = 3;
 

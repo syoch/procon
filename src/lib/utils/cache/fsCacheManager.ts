@@ -1,4 +1,5 @@
 import { join } from "path";
+import { randomUUID } from "crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "fs/promises";
 import { existsSync } from "fs";
 import type { CacheManager } from ".";
@@ -25,13 +26,11 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
   }
 }
 
-const TEMP_FILE_RE = /-tmp\.\d+\.\d+\.json$/;
+const TEMP_FILE_RE = /\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/i;
 
 export type CachedEntry<Query> = { query: Query; fetchedAt: number; };
 
 export class FSCacheManager<Query, Data> implements CacheManager<Query, Data> {
-  private saveSeq = 0;
-
   constructor(
     private cacheDir: () => string,
     private encodeFilename: (query: Query) => string,
@@ -48,7 +47,7 @@ export class FSCacheManager<Query, Data> implements CacheManager<Query, Data> {
     const base = this.encodeFilename(bound).replace(/\.json$/, "");
     // 一意な名前 → rename の atomic で中断されても本番ファイルは壊れない。
     // 共有名にすると非同期 I/O が交錯して内容が混ざる
-    const tmpFileName = join(CACHE_DIR, `${base}-tmp.${process.pid}.${this.saveSeq++}.json`);
+    const tmpFileName = join(CACHE_DIR, `${base}.${randomUUID()}.json`);
     try {
       await writeFile(tmpFileName, JSON.stringify(map));
       await renameWithRetry(tmpFileName, join(CACHE_DIR, `${base}.json`));

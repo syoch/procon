@@ -144,7 +144,7 @@
 			error = "終点が指定されていません";
 			return false;
 		}
-		// 検索は先読みを待たない。未実行の先読みは捨て、実行中なら requireOSMData 側で 1 回にまとめる
+		// 検索は先読みを待たない。未実行の先読みは捨て、実行中なら ongoingDedupedFetcher 側で 1 回にまとめる
 		preloadAroundEndpoints.cancel();
 		// 手動の検索が始まったら、待機中の探し直しは捨てる
 		researchWithNewBalance.cancel();

@@ -8,3 +8,15 @@
  * `log_lines` の requested / fetch と取得要素数の実測で見直す。
  */
 export const MAX_OSM_CELLS = 512;
+
+/** 取得対象セルが上限を超えたときに投げる。呼び出し元が利用者向けの応答へ変換する */
+export class OSMCellLimitError extends Error {
+  readonly cells: number;
+  readonly limit: number;
+  constructor(cells: number, limit: number) {
+    super(`OSM の取得対象セルが ${cells} 枚で上限 ${limit} 枚を超えています`);
+    this.name = "OSMCellLimitError";
+    this.cells = cells;
+    this.limit = limit;
+  }
+}

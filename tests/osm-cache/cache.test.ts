@@ -7,7 +7,7 @@ import { divideBoundary } from "../../src/lib/osm/boundary";
 
 /** OSM_CACHE_DIR を一時ディレクトリに向けてからキャッシュマネージャを読み込む */
 let cacheDir: string;
-let mod: typeof import("../../src/lib/osm/fs-cache-manager");
+let mod: typeof import("../../src/lib/osm/cache");
 
 vi.mock("$env/dynamic/private", () => ({
   env: {
@@ -21,7 +21,7 @@ beforeEach(async () => {
   cacheDir = await mkdtemp(join(tmpdir(), "osm-cache-test-"));
   process.env.TEST_OSM_CACHE_DIR = cacheDir;
   vi.resetModules();
-  mod = await import("../../src/lib/osm/fs-cache-manager");
+  mod = await import("../../src/lib/osm/cache");
 });
 
 afterEach(async () => {
@@ -30,6 +30,10 @@ afterEach(async () => {
 });
 
 /** 1/64 度格子のセル */
+const UUID_A = "00000000-0000-0000-0000-000000000000";
+const UUID_B = "11111111-1111-1111-1111-111111111111";
+const TEMP_RE = /\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/i;
+
 const D = 1 / 64;
 function cell(latIndex: number, lngIndex: number): Boundary {
   return {
@@ -49,34 +53,34 @@ const SAMPLE: App.OSMData = {
 
 
 test("save 後にキャッシュファイルが読み出せる", async () => {
-  await mod.getCacheManager().save(cell(0, 0), SAMPLE);
-  const read = await mod.getCacheManager().read(cell(0, 0));
+  await mod.getOsmFsCache().save(cell(0, 0), SAMPLE);
+  const read = await mod.getOsmFsCache().read(cell(0, 0));
   expect(read).toEqual(SAMPLE);
 });
 
 test("save は書き込み後に一時ファイルを残さない", async () => {
-  await mod.getCacheManager().save(cell(0, 0), SAMPLE);
+  await mod.getOsmFsCache().save(cell(0, 0), SAMPLE);
   const files = await readdir(cacheDir);
   expect(files).toHaveLength(1);
   expect(files[0]).toMatch(/\.json$/);
-  expect(files.some((f) => f.includes("-tmp."))).toBe(false);
+  expect(files.some((f) => TEMP_RE.test(f))).toBe(false);
 });
 
 test("save は空データも保存する (その領域に道が無いのは正当な状態)", async () => {
-  await mod.getCacheManager().save(cell(0, 0), { elements: [] });
+  await mod.getOsmFsCache().save(cell(0, 0), { elements: [] });
   const files = await readdir(cacheDir);
   expect(files).toHaveLength(1);
   // ヒットになるので、このセルは検索のたびに Overpass を問い合わせない
-  expect(await mod.getCacheManager().read(cell(0, 0))).toEqual({ elements: [] });
+  expect(await mod.getOsmFsCache().read(cell(0, 0))).toEqual({ elements: [] });
 });
 
 test("save はキャッシュディレクトリが無ければ作る", async () => {
   const nested = join(cacheDir, "deep", "path");
   process.env.TEST_OSM_CACHE_DIR = nested;
   vi.resetModules();
-  const m = await import("../../src/lib/osm/fs-cache-manager");
-  await m.getCacheManager().save(cell(0, 0), SAMPLE);
-  expect(await m.getCacheManager().read(cell(0, 0))).toEqual(SAMPLE);
+  const m = await import("../../src/lib/osm/cache");
+  await m.getOsmFsCache().save(cell(0, 0), SAMPLE);
+  expect(await m.getOsmFsCache().read(cell(0, 0))).toEqual(SAMPLE);
 });
 
 
@@ -86,7 +90,7 @@ test("read は空データもキャッシュヒットとして返す", async () 
   const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   await writeFile(join(cacheDir, name), JSON.stringify({ elements: [] }), "utf-8");
 
-  expect(await mod.getCacheManager().read(bound)).toEqual({ elements: [] });
+  expect(await mod.getOsmFsCache().read(bound)).toEqual({ elements: [] });
 });
 
 // 並行 saveCache の rename は EPERM を返すことがあるが、
@@ -94,15 +98,15 @@ test("read は空データもキャッシュヒットとして返す", async () 
 test("save を並行実行しても一時ファイルが残らない (atomic)", async () => {
   const bounds = Array.from({ length: 20 }, (_, k) => cell(k, 0));
   await Promise.all(bounds.flatMap((b) => [
-    mod.getCacheManager().save(b, SAMPLE),
-    mod.getCacheManager().save(b, SAMPLE)
+    mod.getOsmFsCache().save(b, SAMPLE),
+    mod.getOsmFsCache().save(b, SAMPLE)
   ]));
 
   const files = await readdir(cacheDir);
-  expect(files.filter((f) => f.includes("-tmp."))).toHaveLength(0);
+  expect(files.filter((f) => TEMP_RE.test(f))).toHaveLength(0);
   expect(files).toHaveLength(bounds.length);
   for (const b of bounds) {
-    expect(await mod.getCacheManager().read(b)).toEqual(SAMPLE);
+    expect(await mod.getOsmFsCache().read(b)).toEqual(SAMPLE);
   }
 });
 
@@ -118,18 +122,18 @@ test.runIf(process.getuid?.() !== 0 && process.platform !== "win32")(
     await chmod(readOnly, 0o500);
     process.env.TEST_OSM_CACHE_DIR = readOnly;
     vi.resetModules();
-    const m = await import("../../src/lib/osm/fs-cache-manager");
+    const m = await import("../../src/lib/osm/cache");
 
-    await expect(m.getCacheManager().save(cell(0, 0), SAMPLE)).rejects.toThrow();
+    await expect(m.getOsmFsCache().save(cell(0, 0), SAMPLE)).rejects.toThrow();
 
     const files = await readdir(readOnly);
-    expect(files.filter((f) => f.includes("-tmp."))).toHaveLength(0);
+    expect(files.filter((f) => TEMP_RE.test(f))).toHaveLength(0);
     await chmod(readOnly, 0o700);
   },
 );
 
 test("read は未キャッシュなら null", async () => {
-  expect(await mod.getCacheManager().read(cell(3, 3))).toBeNull();
+  expect(await mod.getOsmFsCache().read(cell(3, 3))).toBeNull();
 });
 
 test("read は壊れた JSON を例外にせず miss として扱う (自己修復)", async () => {
@@ -137,7 +141,7 @@ test("read は壊れた JSON を例外にせず miss として扱う (自己修�
   const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   await writeFile(join(cacheDir, name), "{ 壊れた JSON", "utf-8");
 
-  expect(await mod.getCacheManager().read(bound)).toBeNull();
+  expect(await mod.getOsmFsCache().read(bound)).toBeNull();
 });
 
 
@@ -149,11 +153,11 @@ test("listCaches: 正座標・負座標とも正しく復元する", async () =>
     maxLat: 40.7,
     maxLng: -73.8,
   };
-  await mod.getCacheManager().save(nagaoka, SAMPLE);
-  await mod.getCacheManager().save(newYork, SAMPLE);
+  await mod.getOsmFsCache().save(nagaoka, SAMPLE);
+  await mod.getOsmFsCache().save(newYork, SAMPLE);
 
 
-  const cells = await mod.getCacheManager().listCaches();
+  const cells = await mod.getOsmFsCache().listCaches();
   const keys = cells.map((c) => JSON.stringify(c.query)).sort();
   expect(keys).toContain(JSON.stringify(nagaoka));
   expect(keys).toContain(JSON.stringify(newYork));
@@ -162,27 +166,27 @@ test("listCaches: 正座標・負座標とも正しく復元する", async () =>
 
 test("listCaches: 一時ファイルと未知のファイルは除外する", async () => {
   const bound = cell(0, 0);
-  await mod.getCacheManager().save(bound, SAMPLE);
+  await mod.getOsmFsCache().save(bound, SAMPLE);
   const base = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}`;
   // 書き込み途中で残った一時ファイルと、未知の形式のファイル
-  await writeFile(join(cacheDir, `${base}-tmp.1234.0.json`), "{}", "utf-8");
+  await writeFile(join(cacheDir, `${base}.${UUID_B}.json`), "{}", "utf-8");
   await writeFile(join(cacheDir, "not-a-cache-file.txt"), "x", "utf-8");
   await writeFile(join(cacheDir, "1-2-3.json"), "{}", "utf-8");
 
-  const cells = await mod.getCacheManager().listCaches();
+  const cells = await mod.getOsmFsCache().listCaches();
   expect(cells).toHaveLength(1);
   expect(cells[0].query).toEqual(bound);
 });
 
 test("listCaches: mtime を返す", async () => {
   const bound = cell(0, 0);
-  await mod.getCacheManager().save(bound, SAMPLE);
+  await mod.getOsmFsCache().save(bound, SAMPLE);
 
   const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   const fixed = new Date("2020-01-02T03:04:05Z");
   await utimes(join(cacheDir, name), fixed, fixed);
 
-  const cells = await mod.getCacheManager().listCaches();
+  const cells = await mod.getOsmFsCache().listCaches();
   expect(cells).toHaveLength(1);
   expect(cells[0].fetchedAt).toBe(fixed.getTime());
 });
@@ -191,8 +195,8 @@ test("listCaches: ディレクトリが無ければ空配列", async () => {
   const missing = join(cacheDir, "not-created-yet");
   process.env.TEST_OSM_CACHE_DIR = missing;
   vi.resetModules();
-  const m = await import("../../src/lib/osm/fs-cache-manager");
-  expect(await m.getCacheManager().listCaches()).toEqual([]);
+  const m = await import("../../src/lib/osm/cache");
+  expect(await m.getOsmFsCache().listCaches()).toEqual([]);
 });
 
 test("listCaches: divideBoundary で作ったセルがそのまま復元できる", async () => {
@@ -202,9 +206,9 @@ test("listCaches: divideBoundary で作ったセルがそのまま復元でき�
     maxLat: 37 + 3 * D,
     maxLng: 138 + 2 * D,
   });
-  for (const b of cells) await mod.getCacheManager().save(b, SAMPLE);
+  for (const b of cells) await mod.getOsmFsCache().save(b, SAMPLE);
 
-  const listed = await mod.getCacheManager().listCaches();
+  const listed = await mod.getOsmFsCache().listCaches();
   expect(listed).toHaveLength(cells.length);
   const listedKeys = new Set(listed.map((c) => JSON.stringify(c.query)));
   for (const b of cells) {
@@ -214,7 +218,7 @@ test("listCaches: divideBoundary で作ったセルがそのまま復元でき�
 
 test("保存した JSON の内容は osm-data の要素をそのまま保持する", async () => {
   const bound = cell(0, 0);
-  await mod.getCacheManager().save(bound, SAMPLE);
+  await mod.getOsmFsCache().save(bound, SAMPLE);
   const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   const raw = JSON.parse(await readFile(join(cacheDir, name), "utf-8"));
   expect(raw).toEqual(SAMPLE);
@@ -222,8 +226,8 @@ test("保存した JSON の内容は osm-data の要素をそのまま保持す�
 
 test("mkdir 済みでも save が失敗しない (existsSync 分岐)", async () => {
   await mkdir(cacheDir, { recursive: true });
-  await mod.getCacheManager().save(cell(0, 0), SAMPLE);
-  await mod.getCacheManager().save(cell(1, 1), SAMPLE);
+  await mod.getOsmFsCache().save(cell(0, 0), SAMPLE);
+  await mod.getOsmFsCache().save(cell(1, 1), SAMPLE);
   expect((await readdir(cacheDir)).length).toBe(2);
 });
 
@@ -235,38 +239,38 @@ test("read は形が違うデータを例外にせず miss として扱う", asy
 
   for (const data of broken) {
     await writeFile(join(cacheDir, name), JSON.stringify(data), "utf-8");
-    expect(await mod.getCacheManager().read(bound)).toBeNull();
+    expect(await mod.getOsmFsCache().read(bound)).toBeNull();
   }
 });
 
 test("cleanupStaleTempFiles は古い一時ファイルを削除し、新しいものは残す", async () => {
   const base = `${cell(0, 0).minLat}-${cell(0, 0).minLng}-${cell(0, 0).maxLat}-${cell(0, 0).maxLng}`;
-  const oldTmp = join(cacheDir, `${base}-tmp.111.0.json`);
-  const newTmp = join(cacheDir, `${base}-tmp.222.0.json`);
+  const oldTmp = join(cacheDir, `${base}.${UUID_A}.json`);
+  const newTmp = join(cacheDir, `${base}.${UUID_B}.json`);
   const final = join(cacheDir, `${base}.json`);
 
   await writeFile(oldTmp, "{}", "utf-8");
   await writeFile(newTmp, "{}", "utf-8");
-  await mod.getCacheManager().save(cell(0, 0), SAMPLE);
+  await mod.getOsmFsCache().save(cell(0, 0), SAMPLE);
 
   const old = new Date(Date.now() - 7200_000);
   await utimes(oldTmp, old, old);
 
-  const removed = await mod.getCacheManager().cleanupStaleTempFiles();
+  const removed = await mod.getOsmFsCache().cleanupStaleTempFiles();
   expect(removed).toBe(1);
 
   const left = await readdir(cacheDir);
-  expect(left).toContain(`${base}-tmp.222.0.json`); // 新しい方は残す
-  expect(left).not.toContain(`${base}-tmp.111.0.json`); // 古い方は削除
+  expect(left).toContain(`${base}.${UUID_B}.json`); // 新しい方は残す
+  expect(left).not.toContain(`${base}.${UUID_A}.json`); // 古い方は削除
   expect(left).toContain(basename(final)); // 本番ファイルは残る
-  expect(await mod.getCacheManager().read(cell(0, 0))).toEqual(SAMPLE);
+  expect(await mod.getOsmFsCache().read(cell(0, 0))).toEqual(SAMPLE);
 });
 
 test("cleanupStaleTempFiles はディレクトリが無ければ 0", async () => {
   process.env.TEST_OSM_CACHE_DIR = join(cacheDir, "not-created");
   vi.resetModules();
-  const m = await import("../../src/lib/osm/fs-cache-manager");
-  expect(await m.getCacheManager().cleanupStaleTempFiles()).toBe(0);
+  const m = await import("../../src/lib/osm/cache");
+  expect(await m.getOsmFsCache().cleanupStaleTempFiles()).toBe(0);
 });
 
 
@@ -282,7 +286,7 @@ test("read は要素の形が壊れたデータをヒットにしない (Overpas
   ];
   for (const data of broken) {
     await writeFile(join(cacheDir, name), JSON.stringify(data), "utf-8");
-    expect(await mod.getCacheManager().read(bound)).toBeNull();
+    expect(await mod.getOsmFsCache().read(bound)).toBeNull();
   }
   warn.mockRestore();
 });
@@ -295,30 +299,30 @@ test("read は未知の要素種別を許容する (将来の Overpass 拡張に
     JSON.stringify({ elements: [{ type: "relation", id: 1 }, { type: "node", id: 2, lat: 0.001, lon: 0.001 }] }),
     "utf-8",
   );
-  expect(await mod.getCacheManager().read(bound)).not.toBeNull();
+  expect(await mod.getOsmFsCache().read(bound)).not.toBeNull();
 });
 
 test("cleanupStaleTempFiles は save が一時ファイル名で作る形に限って削除する", async () => {
   const old = new Date(Date.now() - 7200_000);
-  const realTmp = join(cacheDir, "0-0-0.015625-0.015625-tmp.111.0.json");
+  const realTmp = join(cacheDir, `0-0-0.015625-0.015625.${UUID_A}.json`);
   const unrelated = join(cacheDir, "my-important-tmp.backup.json");
   await writeFile(realTmp, "{}", "utf-8");
   await writeFile(unrelated, "{}", "utf-8");
   await utimes(realTmp, old, old);
   await utimes(unrelated, old, old);
 
-  const removed = await mod.getCacheManager().cleanupStaleTempFiles();
+  const removed = await mod.getOsmFsCache().cleanupStaleTempFiles();
   expect(removed).toBe(1);
 
   const left = await readdir(cacheDir);
-  expect(left).not.toContain("0-0-0.015625-0.015625-tmp.111.0.json");
+  expect(left).not.toContain(`0-0-0.015625-0.015625.${UUID_A}.json`);
   expect(left).toContain("my-important-tmp.backup.json");
 });
 
 test("復元できないファイルは警告する (無音で無視しない)", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
   await writeFile(join(cacheDir, "not-a-cache-file.txt"), "x", "utf-8");
-  const cells = await mod.getCacheManager().listCaches();
+  const cells = await mod.getOsmFsCache().listCaches();
   expect(cells).toHaveLength(0);
   expect(warn).toHaveBeenCalled();
   warn.mockRestore();

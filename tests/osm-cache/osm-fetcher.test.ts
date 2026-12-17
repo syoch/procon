@@ -1,6 +1,7 @@
 import { expect, test, vi, beforeEach } from "vitest";
 import type { Boundary } from "../../src/lib/osm/boundary";
-import { fetchOverpassData } from "../../src/lib/osm/osm-fetcher";
+import { OSMCellLimitError } from "../../src/lib/osm/limits";
+import { osmFetcher } from "../../src/lib/osm/osm-fetcher";
 
 // endpoint は引数で渡す。env は読まない
 const ENDPOINT = "https://overpass.example.test/api";
@@ -28,47 +29,74 @@ test("与えられた endpoint へ投げて、正常な応答をそのまま返�
   const data = { elements: [{ type: "node", id: 1, lat: 37.45, lon: 138.86 }] };
   const spy = mockFetch(200, data);
 
-  expect(await fetchOverpassData(ENDPOINT, [B])).toEqual(data);
+  expect(await osmFetcher(ENDPOINT, null).fetch([B])).toEqual(data);
   expect(spy.mock.calls[0][0]).toBe(ENDPOINT);
 });
 
 test("remark があれば失敗として扱う (要素が無くても)", async () => {
-  // 実測: timeout:1 で way だけ入った応答 + remark が返る
   const spy = mockFetch(200, {
     elements: [],
     remark: 'runtime error: Query timed out in "query" at line 2 after 4 seconds.',
   });
 
-  await expect(fetchOverpassData(ENDPOINT, [B])).rejects.toThrow(/Query timed out/);
+  await expect(osmFetcher(ENDPOINT, null).fetch([B])).rejects.toThrow(/Query timed out/);
   expect(spy).toHaveBeenCalledTimes(1);
 });
 
-test("remark があっても要素が入っていれば失敗として扱う (欠けたデータを返さない)", async () => {
-  // 実測: ways=7008 / nodes=0 + remark。保存されると TTL の間不完全な地図が使われ続ける
+test("remark があっても要素が入っていれば失敗として扱う", async () => {
   mockFetch(200, {
     elements: [{ type: "way", id: 1, nodes: [2], tags: { highway: "residential" } }],
     remark: 'runtime error: Query timed out in "print" at line 5 after 3 seconds.',
   });
 
-  await expect(fetchOverpassData(ENDPOINT, [B])).rejects.toThrow(/Query timed out/);
+  await expect(osmFetcher(ENDPOINT, null).fetch([B])).rejects.toThrow(/Query timed out/);
 });
 
 test("remark が空文字なら失敗として扱う", async () => {
   mockFetch(200, { elements: [], remark: "" });
 
-  await expect(fetchOverpassData(ENDPOINT, [B])).rejects.toThrow(/Overpass API エラー/);
+  await expect(osmFetcher(ENDPOINT, null).fetch([B])).rejects.toThrow(/Overpass API エラー/);
 });
 
 test("remark が無ければ空要素も正常な応答として返す", async () => {
-  // 陸地だが道路が無い領域なので、これは正常な応答
   const data = { elements: [] };
   mockFetch(200, data);
 
-  expect(await fetchOverpassData(ENDPOINT, [B])).toEqual(data);
+  expect(await osmFetcher(ENDPOINT, null).fetch([B])).toEqual(data);
 });
 
 test("HTTP エラーは失敗として扱う", async () => {
   mockFetch(504, "<html>gateway timeout</html>");
 
-  await expect(fetchOverpassData(ENDPOINT, [B])).rejects.toThrow(/504/);
+  await expect(osmFetcher(ENDPOINT, null).fetch([B])).rejects.toThrow(/504/);
+});
+
+test("0 セルなら取得せずに空の OSMData を返す", async () => {
+  const spy = mockFetch(200, { elements: [] });
+
+  expect(await osmFetcher(ENDPOINT, null).fetch([])).toEqual({ elements: [] });
+  expect(spy).not.toHaveBeenCalled();
+});
+
+test("上限を超えるセルは取得前に throw する", async () => {
+  const cells: Boundary[] = Array.from({ length: 3 }, (_, i) => ({
+    minLat: i / 64, minLng: 0, maxLat: (i + 1) / 64, maxLng: 1 / 64,
+  }));
+  const spy = mockFetch(200, { elements: [] });
+
+  await expect(osmFetcher(ENDPOINT, 2).fetch(cells)).rejects.toThrow(OSMCellLimitError);
+  expect(spy).not.toHaveBeenCalled();
+});
+
+test("隣接するセルは 1 つの矩形にまとめて問い合わせる", async () => {
+  const spy = mockFetch(200, { elements: [] });
+  const cells: Boundary[] = [
+    { minLat: 0, minLng: 0, maxLat: 1 / 64, maxLng: 1 / 64 },
+    { minLat: 1 / 64, minLng: 0, maxLat: 2 / 64, maxLng: 1 / 64 },
+  ];
+
+  await osmFetcher(ENDPOINT, null).fetch(cells);
+
+  const body = spy.mock.calls[0][1].body as string;
+  expect(decodeURIComponent(body).match(/way["highway"]/g)).toHaveLength(1);
 });

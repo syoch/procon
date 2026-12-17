@@ -8,6 +8,14 @@ export type Boundary = {
     maxLng: number,
 };
 
+/**
+ * 1x1 のセルをキャッシュキーに変換する。セルは minLat / minLng で一意に決まる。
+ * 座標オブジェクトをキーにすると呼ぶたびに別オブジェクトになるため文字列にする。
+ */
+export function boundaryCacheKey(bound: Boundary): string {
+  return `${bound.minLat},${bound.minLng}`;
+}
+
 export function boundaryContains(boundary: Boundary, coordinate: App.Coordinate): boolean {
     return boundary.minLat <= coordinate.lat && coordinate.lat <= boundary.maxLat
         && boundary.minLng <= coordinate.lng && coordinate.lng <= boundary.maxLng;

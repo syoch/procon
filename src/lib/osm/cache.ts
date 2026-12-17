@@ -1,7 +1,12 @@
-import type { Boundary } from "./boundary";
 import { env } from "$env/dynamic/private";
-import { isOSMData } from "./osm-data";
+import { TableCache } from "$lib/utils/cache";
 import { FSCacheManager } from "$lib/utils/cache/fsCacheManager";
+
+import { boundaryCacheKey, type Boundary } from "./boundary";
+import { isOSMData } from "./osm-data";
+
+/** メモリキャッシュに残すセル数 */
+const MEMORY_CELLS = 1024;
 
 function getCacheDir(): string {
     const cacheDir = env.OSM_CACHE_DIR;
@@ -15,10 +20,7 @@ function encodeFilename(bound: Boundary) {
     return `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
 }
 
-/**
- * `split("-")` では西経・南緯で壊れるので正規表現で切り出す。
- * 数値 4 個で終わらないので一時ファイルは一致しない。
- */
+/** `split("-")` では西経・南緯で壊れるので正規表現で切り出す。一時ファイルは一致しない */
 function decodeFilename(fileName: string): Boundary | null {
     const matched = /^(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\.json$/.exec(fileName);
     if (!matched) {
@@ -37,16 +39,23 @@ function decodeFilename(fileName: string): Boundary | null {
     return encodeFilename(bound) === fileName ? bound : null;
 }
 
-export const getCacheManager: (() => FSCacheManager<Boundary, App.OSMData>) & {
-    instance?: FSCacheManager<Boundary, App.OSMData>
-} = () => {
-    if (!getCacheManager.instance) {
-        getCacheManager.instance = new FSCacheManager<Boundary, App.OSMData>(
-            getCacheDir,
-            encodeFilename,
-            decodeFilename,
-            isOSMData
-        );
-    }
-    return getCacheManager.instance;
+let tableCache: TableCache<Boundary, App.OSMData> | undefined;
+
+/** OSM のメモリキャッシュ */
+export function getOsmTableCache(): TableCache<Boundary, App.OSMData> {
+    tableCache ??= new TableCache<Boundary, App.OSMData>(MEMORY_CELLS, boundaryCacheKey);
+    return tableCache;
+}
+
+let fsCache: FSCacheManager<Boundary, App.OSMData> | undefined;
+
+/** OSM のファイルキャッシュ。最初の呼び出しで環境変数を読む */
+export function getOsmFsCache(): FSCacheManager<Boundary, App.OSMData> {
+    fsCache ??= new FSCacheManager<Boundary, App.OSMData>(
+        getCacheDir,
+        encodeFilename,
+        decodeFilename,
+        isOSMData,
+    );
+    return fsCache;
 }

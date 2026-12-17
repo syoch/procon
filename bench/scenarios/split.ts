@@ -1,10 +1,11 @@
-import { SplitOSMData } from "../../src/lib/osm/osm-data";
-import { loadFixture } from "../lib/data";
+import { splitOSMData } from "../../src/lib/osm/osm-data";
+import { divideBoundary } from "../../src/lib/osm/boundary";
+import { fixtureBoundary, loadFixture } from "../lib/data";
 import { clone, StageRecorder } from "../lib/harness";
 import type { Scenario, ScenarioResult } from "./types";
 
 /**
- * `SplitOSMData` 単体を測る。
+ * `splitOSMData` 単体を測る。
  *
  * キャッシュ保存側（新規セル / TTL 失効時）だけで走る処理なので、経路検索のたびに
  * 実行されるわけではない。下の `search` 系シナリオと分けて追えるようにしている。
@@ -14,23 +15,24 @@ import type { Scenario, ScenarioResult } from "./types";
  */
 export const splitScenario: Scenario = {
   name: "split",
-  description: "SplitOSMData 単体（キャッシュ保存時に 1 回だけ走る）",
+  description: "splitOSMData 単体（キャッシュ保存時に 1 回だけ走る）",
   async run({ iterations, warmup }): Promise<ScenarioResult> {
     const fixture = loadFixture();
+    const queries = divideBoundary(fixtureBoundary());
     const recorder = new StageRecorder({ warmup, iterations });
     await recorder.measure(
-      "SplitOSMData",
+      "splitOSMData",
       // clone は測定対象ではないので setup 側で行う
       () => clone(fixture),
       (data) => {
-        SplitOSMData(data);
+        splitOSMData(queries, [data]);
       },
     );
     const stages = recorder.result();
     return {
       scenario: "split",
       stages,
-      total: stages.SplitOSMData.median,
+      total: stages.splitOSMData.median,
       info: {
         elements: fixture.elements.length,
         nodes: fixture.elements.filter((e) => e.type === "node").length,

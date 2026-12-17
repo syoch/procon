@@ -16,9 +16,10 @@
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { GsiRoadSegment } from "../src/lib/gsi/parse";
 import { CrossConvert } from "../src/lib/cross_transform";
 import { fold2DegreeEdges } from "../src/lib/fold2degree";
 import { transformOSMMapToOSMGraph } from "../src/lib/osm/graph";
@@ -32,21 +33,19 @@ import {
   removeNarrowEdges,
   type WidthCoverage,
 } from "../src/lib/road_width";
-import { validateGsiRoadTile, type GsiRoadSegment } from "../src/lib/gsi/parse";
-import { cachedFetcher, TableCache } from "../src/lib/utils/cache";
-import { FSCacheManager } from "../src/lib/utils/cache/fsCacheManager";
 import { distanceOf } from "../src/lib/utils/haversine";
 import { MODE_IDS, MODE_PROFILES } from "../src/lib/mode_profiles";
 import type { ModeId, ModeProfile } from "../src/lib/mode_rules";
 import { trimOSMDataByMode } from "../src/lib/osm/osm-data";
 import {
-  GSI_TILE_ZOOM,
   requireGsiRoadSegmentsForTiles,
   tileKey,
   tilesAlongPath,
   type GsiTile,
 } from "../src/lib/gsi";
+import { getGsiFsCache, getGsiTableCache } from "../src/lib/gsi/cache";
 import { fetchGsiRoadTile } from "../src/lib/gsi/gsi-fetcher";
+import { cachedFetcher, type DataFetcher } from "../src/lib/utils/cache";
 import {
   MAX_GSI_PASSES,
   MAX_SNAP_DISTANCE_M,
@@ -56,39 +55,15 @@ import {
 } from "../src/routes/api/path-find/pathFind";
 import { clone } from "./lib/harness";
 import { fixtureBoundary, loadFixture } from "./lib/data";
-import { env } from "./env-stub";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-/** OSM のキャッシュと同じディレクトリの下の gsi/ に保存する */
-function getGsiCacheDir(): string {
-  const cacheDir = env.OSM_CACHE_DIR;
-  if (!cacheDir) {
-    throw new Error("OSM_CACHE_DIR 環境変数が設定されていません");
-  }
-  return join(cacheDir, "gsi");
+let gsiFetcher: DataFetcher<GsiTile, GsiRoadSegment[]> | undefined;
+
+function getGsiFetcher(): DataFetcher<GsiTile, GsiRoadSegment[]> {
+  gsiFetcher ??= cachedFetcher([getGsiTableCache(), getGsiFsCache()], fetchGsiRoadTile);
+  return gsiFetcher;
 }
-
-const gsiFetcher = cachedFetcher([
-  /** メモリに持つタイル数は探索時の上限の 2 倍 (2048) */
-  new TableCache<GsiTile, GsiRoadSegment[]>(2048),
-
-  new FSCacheManager<GsiTile, GsiRoadSegment[]>(
-    getGsiCacheDir,
-    (tile) => `${GSI_TILE_ZOOM}-${tile.x}-${tile.y}.json`,
-    (fname) => fname.endsWith(".json") ? (() => {
-      const parts = fname.slice(0, -5).split("-");
-      if (parts.length !== 3) return null;
-      const [zoomStr, xStr, yStr] = parts;
-      const zoom = parseInt(zoomStr);
-      const x = parseInt(xStr);
-      const y = parseInt(yStr);
-      if (isNaN(zoom) || isNaN(x) || isNaN(y)) return null;
-      return { zoom, x, y };
-    })() : null,
-    validateGsiRoadTile
-  ),
-], fetchGsiRoadTile);
 
 /**
  * 既定の始点・終点。
@@ -280,7 +255,7 @@ async function searchMode(
 
   for (let pass = 1; ; pass++) {
     const gsiSegments = useGsi
-      ? await requireGsiRoadSegmentsForTiles([...tiles.values()], gsiFetcher)
+      ? await requireGsiRoadSegmentsForTiles([...tiles.values()], getGsiFetcher())
       : [];
 
     const { graph, widthApplied, narrowRemoved } = buildSearchGraph(osmData, profile, gsiSegments);
@@ -395,7 +370,7 @@ function printTable(results: SearchResult[], options: Options) {
 async function main() {
   const options = parseArgs(process.argv.slice(2));
 
-  // gsiFetcher は OSM_CACHE_DIR の下の gsi/ をキャッシュ先にする。
+  // getGsiFetcher() は OSM_CACHE_DIR の下の gsi/ をキャッシュ先にする。
   // 先に OSM_CACHE_DIR を差し替えておく。
   mkdirSync(options.gsiCacheDir, { recursive: true });
   process.env.OSM_CACHE_DIR = options.gsiCacheDir;

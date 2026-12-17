@@ -7,7 +7,6 @@ import { MODE_IDS, MODE_PROFILES } from '$lib/mode_profiles';
 import type { ModeId } from '$lib/mode_rules';
 import { OSMCellLimitError } from '$lib/osm';
 import { RequestContext } from '$lib/tracing/requestContext';
-import { getCacheManager } from '$lib/osm/fs-cache-manager';
 
 
 
@@ -58,7 +57,6 @@ function describeRequest(req: z.infer<typeof requestSchema>): string {
 
 export const POST: RequestHandler = async ({ request }) => {
     const requestedAt = new Date();
-    const osmCacheManager = getCacheManager();
     const perfCtx = new RequestContext(requestedAt, "POST", request.url);
     try {
         const body = await request.json();
@@ -70,8 +68,8 @@ export const POST: RequestHandler = async ({ request }) => {
         perfCtx.log(`request: ${describeRequest(req)}`);
 
         const res = "mode" in req
-            ? await doPathFind(perfCtx, req.begin, req.end, req.parameters ?? MODE_PROFILES[req.mode].defaultParameters, [], osmCacheManager, req.mode)
-            : await doPathFind(perfCtx, req.begin, req.end, req.parameters, req.wayHighway, osmCacheManager);
+            ? await doPathFind(perfCtx, req.begin, req.end, req.parameters ?? MODE_PROFILES[req.mode].defaultParameters, [], req.mode)
+            : await doPathFind(perfCtx, req.begin, req.end, req.parameters, req.wayHighway);
 
 
         return json(res)
