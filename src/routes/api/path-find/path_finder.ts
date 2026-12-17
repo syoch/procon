@@ -5,6 +5,7 @@ import { isKnownWidth } from "../../../lib/road_width";
 import type { ScoringProfile } from "../../../lib/mode_scoring";
 import { travelTimeFactor, type SpeedProfile } from "./travel_speed";
 import { PriorityQueue } from "../../../lib/utils/priorityQueue";
+import { DEFAULT_TURN_PENALTY_SECONDS, secondsToCost, type TurnPenaltySeconds } from "../../../lib/turn";
 
 /**
  * エッジの長さ [m]。highwayCostFactor を指定した場合は、幅が分からない区間に highway 種別の倍率を掛けた「実質的な長さ」を返す
@@ -21,11 +22,27 @@ function calculateEdgeLength(edge: App.ComputedEdge, highwayCostFactor?: Readonl
     .reduce((prev, acc) => acc + prev, 0);
 }
 
+/**
+ * 交差点を 1 回通るときの基本のコスト (道のコストと同じ単位。徒歩・自転車は [m]、車系は 60km/h 換算の [m])。
+ * 見通しが良い交差点はこの値だけになり、見通しが悪いほど高くなる。曲がる場合はこれに曲がり方の罰を足す
+ */
+export const INTERSECTION_BASE_COST = 10;
+
 export function calculateEdgeCost(edge: App.ComputedEdge | App.MapVCrossEdge, params: App.SearchParameters, options: PathFindOptions = {}): number {
-  let view_score = edge.type === "ComputedEdge" ? edge.view_score : edge.type === "MapVCrossEdge" ? edge.view_score : 0;
-  let width_score = edge.type === "ComputedEdge" ? edge.width_score : edge.type === "MapVCrossEdge" ? 0 : 0;
-  let mix_score = edge.type === "ComputedEdge" ? edge.mix_score : edge.type === "MapVCrossEdge" ? 0 : 0;
-  let distance = edge.type === "ComputedEdge" ? calculateEdgeLength(edge, options.highwayCostFactor, options.speed) : 10;
+  if (edge.type === "MapVCrossEdge") {
+    // 交差点の辺は幅員・混在のスコアを持たないので、道とは別の式にする。
+    // - 見通し (PLATEAU): 安全の問題なので、λ (速さ⇔安全) で強さを変える
+    // - 曲がり方の罰: 右折待ちなど時間がかかることでもあるので、λ によらず足す
+    const visibilityCost = INTERSECTION_BASE_COST * (1 + params.lambda * (1 - edge.view_score));
+    const penalties = options.turnPenaltySeconds ?? DEFAULT_TURN_PENALTY_SECONDS;
+    const turnCost = secondsToCost(penalties[edge.turn ?? "straight"], options.speed);
+    return visibilityCost + turnCost;
+  }
+
+  let view_score = edge.view_score;
+  let width_score = edge.width_score;
+  let mix_score = edge.mix_score;
+  let distance = calculateEdgeLength(edge, options.highwayCostFactor, options.speed);
 
   const lambda = params.lambda;
   const a1 = params.view_score_weight;
@@ -61,6 +78,8 @@ export type PathFindOptions = {
    * 省略時と速度一定のモード (徒歩・自転車) は距離のまま
    */
   speed?: SpeedProfile;
+  /** 交差点での曲がり方ごとの罰 [秒] (turn.ts)。省略時は DEFAULT_TURN_PENALTY_SECONDS */
+  turnPenaltySeconds?: TurnPenaltySeconds;
 };
 
 function traversable(edge: App.SearchGraph["edges"][string], node: App.NodeId, options: PathFindOptions = {}) {

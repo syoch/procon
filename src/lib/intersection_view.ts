@@ -2,7 +2,7 @@
  * PLATEAU の建物で、交差点の見通し (視界スコア) を求める
  *
  * 交差点に進入する手前の地点から、ほかの道の先を見通せるかを、建物の断面 (plateau/index.ts の sliceAtHeight) との交差で判定する。
- * 見通せた視線の割合を、交差点の中の辺 (MapVCrossEdge) の視界スコア (曲がる角度から求めたもの) に掛ける。
+ * 見通せた視線の割合を、交差点の中の辺 (MapVCrossEdge) の視界スコアに掛ける (データが無い交差点の視界スコアは 1 のまま)。
  *
  * @ref ./plateau/README.md
  */
@@ -185,7 +185,7 @@ export function computeIntersectionVisibility(graph: App.OSMGraph, index: Obstac
 
 /**
  * 交差点の中の辺 (MapVCrossEdge) の視界スコアに見通しの良さを掛ける (graph を直接書き換える)
- * 辺はどちら向きにも通るので、両端 (2 つの進入方向) のうち悪い方を使う。両端とも分からない辺はそのままにする
+ * 辺は begin (進入方向) → end (退出方向) の向き付きなので、進入方向 (begin) の見通しを使う。分からない辺はそのままにする
  *
  * @returns 視界スコアを書き換えた辺の数
  */
@@ -193,9 +193,9 @@ export function applyIntersectionVisibility(graph: App.CrossConvertedGraph, visi
   let applied = 0;
   for (const edge of Object.values(graph.edges)) {
     if (edge.type !== "MapVCrossEdge") continue;
-    const known = [visibility.get(edge.begin), visibility.get(edge.end)].filter((v): v is number => v !== undefined);
-    if (known.length === 0) continue;
-    edge.view_score *= Math.min(...known);
+    const approach = visibility.get(edge.begin);
+    if (approach === undefined) continue;
+    edge.view_score *= approach;
     applied++;
   }
   return applied;

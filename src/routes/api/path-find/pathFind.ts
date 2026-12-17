@@ -399,21 +399,20 @@ function searchWithWidths(
         viewOsmGraph = graph;
     }
 
-    // 交差点の中の辺の視界スコアを、角度と PLATEAU の見通し度に分けて控えておく (経路のスコアの集計用)
-    // 見通しを掛ける前の view_score が角度から求めた値になる
+    // 交差点の中の辺の曲がり方と PLATEAU の見通し度を控えておく (経路のスコアの集計用)
     const intersectionParts = new Map<App.EdgeId, IntersectionViewParts>();
     for (const edge of Object.values(crossGraph.edges)) {
-        if (edge.type === "MapVCrossEdge") intersectionParts.set(edge.id, { angle: edge.view_score, plateau: null });
+        if (edge.type === "MapVCrossEdge") {
+            intersectionParts.set(edge.id, { turn: edge.turn ?? "straight", turnAngle: edge.turn_angle ?? 0, plateau: null });
+        }
     }
 
     // 交差点の見通しを視界スコアに掛ける (建物の有無が分からない交差点はそのまま)
     if (obstacles && obstacles.coveredMeshes.size > 0) {
         const visibility = reqCtx.measure("intersectionView", () => computeIntersectionVisibility(viewOsmGraph, new ObstacleIndex(obstacles)));
-        // applyIntersectionVisibility と同じく、両端の見通し度のうち悪い方
+        // applyIntersectionVisibility と同じく、進入方向 (begin) の見通し度
         for (const [id, parts] of intersectionParts) {
-            const edge = crossGraph.edges[id];
-            const known = [visibility.get(edge.begin), visibility.get(edge.end)].filter((v): v is number => v !== undefined);
-            if (known.length > 0) parts.plateau = Math.min(...known);
+            parts.plateau = visibility.get(crossGraph.edges[id].begin) ?? null;
         }
         const applied = reqCtx.measure("applyView", () => applyIntersectionVisibility(crossGraph, visibility));
         reqCtx.log(`plateau-view height=${obstacles.heightM} obstacles=${obstacles.obstacles.length} meshes=${obstacles.coveredMeshes.size} approaches=${visibility.size} crossEdges=${applied}`);
@@ -463,6 +462,7 @@ function searchWithWidths(
         highwayCostFactor: profile?.highwayCostFactor,
         scoring: profile?.scoring,
         speed: profile?.speed,
+        turnPenaltySeconds: profile?.turnPenaltySeconds,
     };
     const pathEdges = reqCtx.measure("pathFind", () => pathFind(mapData, parameters, [beginNodeId], [endNodeId], searchOptions));
     if (pathEdges.length <= 0) {

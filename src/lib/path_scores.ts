@@ -2,16 +2,19 @@
  * 経路が通った辺のスコアを集計する (コンソールで確かめるためのもの)
  *
  * 道の辺 (ComputedEdge) は幅員・混在・視界 (カーブ) の 3 つを持つ。
- * 交差点の中の辺 (MapVCrossEdge) の視界スコアは「曲がる角度 × PLATEAU の見通し度」なので、2 つに分けて集計する。
+ * 交差点の中の辺 (MapVCrossEdge) は、曲がり方の回数と PLATEAU の見通し度を集計する。
  */
 
 import { distanceOf } from "./utils/haversine";
+import { TURN_LABELS } from "./turn";
 
-/** 交差点の中の辺 1 本の視界スコアの内訳 */
+/** 交差点の中の辺 1 本の情報 */
 export type IntersectionViewParts = {
-  /** 曲がる角度から求めた値 (cross_transform.js) */
-  angle: number;
-  /** PLATEAU の見通し度 (建物データが無い交差点は null) */
+  /** 曲がり方 (turn.ts) */
+  turn: App.TurnKind;
+  /** 曲がる角度 [度]。左が正、右が負 */
+  turnAngle: number;
+  /** 進入方向からの PLATEAU の見通し度 (建物データが無い交差点は null) */
   plateau: number | null;
 };
 
@@ -23,8 +26,8 @@ export type PathScoreSummary = {
   mix: ScoreAverage;
   /** 道の途中のカーブから求めた視界スコア */
   roadCurve: ScoreAverage;
-  /** 交差点で曲がる角度から求めた視界スコア */
-  intersectionAngle: ScoreAverage;
+  /** 交差点での曲がり方ごとの回数 */
+  turns: Record<App.TurnKind, number>;
   /** PLATEAU の見通し度 (建物データがある交差点だけ) */
   plateau: ScoreAverage;
 };
@@ -50,7 +53,7 @@ export function summarizePathScores(
   const width: { score: number; weight: number }[] = [];
   const mix: { score: number; weight: number }[] = [];
   const roadCurve: { score: number; weight: number }[] = [];
-  const angle: { score: number; weight: number }[] = [];
+  const turns: Record<App.TurnKind, number> = { straight: 0, follow: 0, left: 0, right: 0, uturn: 0 };
   const plateau: { score: number; weight: number }[] = [];
 
   for (const id of pathEdges) {
@@ -64,7 +67,7 @@ export function summarizePathScores(
     } else if (edge.type === "MapVCrossEdge") {
       const parts = intersectionParts.get(id);
       if (!parts) continue;
-      angle.push({ score: parts.angle, weight: 1 });
+      turns[parts.turn]++;
       if (parts.plateau !== null) plateau.push({ score: parts.plateau, weight: 1 });
     }
   }
@@ -73,7 +76,7 @@ export function summarizePathScores(
     width: average(width),
     mix: average(mix),
     roadCurve: average(roadCurve),
-    intersectionAngle: average(angle),
+    turns,
     plateau: average(plateau),
   };
 }
@@ -88,7 +91,7 @@ export function formatPathScores(summary: PathScoreSummary): string {
     road("幅員", summary.width),
     road("混在", summary.mix),
     road("視界 (道のカーブ)", summary.roadCurve),
-    cross("視界 (交差点の角度)", summary.intersectionAngle),
+    `  交差点の曲がり方: ${(Object.keys(TURN_LABELS) as App.TurnKind[]).map((k) => `${TURN_LABELS[k]} ${summary.turns[k]}`).join("、")}`,
     cross("視界 (PLATEAU の見通し)", summary.plateau),
   ].join("\n");
 }
