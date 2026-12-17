@@ -1,5 +1,5 @@
 import { transientSplit } from '$lib/transient-split';
-import { pathFind } from './path_finder';
+import { calculateEdgeCost, pathFind } from './path_finder';
 import { largestComponentEdges } from '$lib/utils/graph';
 import { MODE_PROFILES } from '$lib/mode_profiles';
 import type { ModeId, ModeProfile } from '$lib/mode_rules';
@@ -25,6 +25,7 @@ import { getBoundaryBox } from '$lib/osm/path-boundary';
 import type { PathFindResult } from '$lib/api/path-find';
 import { buildInformationGraph } from './infoGraph';
 import { formatPathScores, summarizePathScores, type IntersectionViewParts, type PathScoreSummary } from '$lib/path_scores';
+import { buildPathDetail, logPathDetail, type PathDetail } from '$lib/path_detail';
 import type { OSMCacheManager } from '$lib/osm/types';
 import { cachedFetcher, TableCache } from '$lib/utils/cache';
 import { validatePlateauMesh, type PlateauMeshData } from '$lib/plateau/parse';
@@ -37,6 +38,11 @@ import { join } from 'path';
  * これより遠い道にしか吸着できない場合は、間違った場所への経路を黙って返さないように「到達できない」とする (仮の値)
  */
 export const MAX_SNAP_DISTANCE_M = 200;
+
+/** 経路の辺・ノードごとの詳細をコンソールに出すか (環境変数 PATH_DETAIL_LOG=1 のとき) */
+function isPathDetailLogEnabled(): boolean {
+    return env.PATH_DETAIL_LOG === "1";
+}
 
 /** OSM のキャッシュと同じディレクトリの下の plateau/ に保存する */
 function getPlateauCacheDir(): string {
@@ -248,6 +254,7 @@ export async function doPathFind(
 
     let result: PathFindResult;
     let scores: PathScoreSummary | undefined;
+    let detail: PathDetail | undefined;
     let pass = 1;
     for (; ; pass++) {
         const [gsiSegments, obstacles] = await Promise.all([
@@ -265,7 +272,7 @@ export async function doPathFind(
                 )
                 : Promise.resolve(null),
         ]);
-        ({ result, scores } = searchWithWidths(reqCtx, { begin, end, parameters, profile, osmGraph, crossGraph, baseViewScores, osmData, rawOsmData, bbox }, gsiSegments, obstacles));
+        ({ result, scores, detail } = searchWithWidths(reqCtx, { begin, end, parameters, profile, osmGraph, crossGraph, baseViewScores, osmData, rawOsmData, bbox }, gsiSegments, obstacles));
         if (!result.found) break;
 
         const coords = result.coords;
@@ -300,6 +307,7 @@ export async function doPathFind(
         );
         // 最後の探索 (応答に使った経路) のスコアだけを出す
         if (scores) console.info(formatPathScores(scores));
+        if (detail) logPathDetail(detail);
     }
     return result;
 }
@@ -356,7 +364,7 @@ function searchWithWidths(
     { begin, end, parameters, profile, crossGraph: sharedCrossGraph, baseViewScores, osmGraph, osmData, rawOsmData, bbox }: SearchContext,
     gsiSegments: GsiRoadSegment[],
     obstacles: PlateauObstacleMap | null = null,
-): { result: PathFindResult; scores?: PathScoreSummary } {
+): { result: PathFindResult; scores?: PathScoreSummary; detail?: PathDetail } {
     let crossGraph: App.CrossConvertedGraph;
     let viewOsmGraph: App.OSMGraph;
     if (sharedCrossGraph && osmGraph) {
@@ -500,5 +508,9 @@ function searchWithWidths(
             : null,
         infoGraph,
     };
-    return { result, scores: summarizePathScores(mapData, pathEdges, intersectionParts) };
+    // 辺・ノードごとの詳細は行数が多いので、環境変数 PATH_DETAIL_LOG=1 のときだけ作る
+    const detail = isPathDetailLogEnabled()
+        ? buildPathDetail(mapData, pathEdges, pathNodes, intersectionParts, (edge) => calculateEdgeCost(edge, parameters, searchOptions))
+        : undefined;
+    return { result, scores: summarizePathScores(mapData, pathEdges, intersectionParts), detail };
 }
