@@ -260,7 +260,7 @@ export async function doPathFind(
         const newTiles = reqCtx
             .measure("tilesAlong", () => tilesAlongPath(coords))
             .filter((tile) => !tiles.has(tileKey(tile)));
-        const newMeshes = plateauEnabled ? meshesAlongPath(coords).filter((mesh) => !meshes.has(mesh)) : [];
+        const newMeshes = plateauEnabled ? reqCtx.measure("meshesAlong", () => meshesAlongPath(coords).filter((mesh) => !meshes.has(mesh))) : [];
         const meshesFit = meshes.size + newMeshes.length <= MAX_PLATEAU_MESHES;
         if (newMeshes.length > 0 && !meshesFit) {
             console.warn(`PLATEAU のメッシュが上限 ${MAX_PLATEAU_MESHES} 枚を超えるため、経路の一部は建物なしで探索します`);

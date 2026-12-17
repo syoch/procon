@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { RequestRecord } from "$lib/tracing";
+  import type { PerfMeasurement, RequestRecord } from "$lib/tracing";
 
   let {
     request,
@@ -15,7 +15,11 @@
         0,
       ),
   );
-  const formatter = new Intl.NumberFormat("ja-JP");
+  const formatter = new Intl.NumberFormat("ja-JP", {
+    maximumFractionDigits: 0,
+  });
+
+  let showAbsTiming = $state(false);
 </script>
 
 {#snippet duration_us(duration?: number)}
@@ -24,6 +28,20 @@
   {:else}
     {formatter.format(duration)} <span color="gray">μs</span>
   {/if}
+{/snippet}
+
+{#snippet timing(p: PerfMeasurement["entries"][number])}
+  <tr>
+    <td>{p.name}</td>
+    {#if showAbsTiming}
+      <td>{@render duration_us(p.startTime * 1000)}</td>
+      <td>{@render duration_us(p.endTime * 1000)}</td>
+    {/if}
+    <td>{@render duration_us((p.endTime - p.startTime) * 1000)}</td>
+    <td>{@render duration_us(p.userDuration)}</td>
+    <td>{@render duration_us(p.systemDuration)}</td>
+    <td>{(((p.endTime - p.startTime) / wholeTime) * 100).toFixed(2)}%</td>
+  </tr>
 {/snippet}
 
 <table>
@@ -57,6 +75,10 @@
   <thead>
     <tr>
       <th>label</th>
+      {#if showAbsTiming}
+        <th>start</th>
+        <th>end</th>
+      {/if}
       <th>wall</th>
       <th>user</th>
       <th>system</th>
@@ -65,15 +87,7 @@
   </thead>
   <tbody>
     {#each request.perf.entries as p}
-      {let wallTime = p.endTime - p.startTime}
-      {let percent = (wallTime / wholeTime) * 100}
-      <tr>
-        <td>{p.name}</td>
-        <td>{@render duration_us(wallTime * 1000)}</td>
-        <td>{@render duration_us(p.userDuration)}</td>
-        <td>{@render duration_us(p.systemDuration)}</td>
-        <td>{percent.toFixed(2)}%</td>
-      </tr>
+      {@render timing(p)}
     {/each}
   </tbody>
 </table>
