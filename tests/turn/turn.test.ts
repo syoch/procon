@@ -110,10 +110,16 @@ describe("交差点のコスト", () => {
     expect(secondsToCost(2, walk)).toBeCloseTo((2 * 4.8) / 3.6);
   });
 
-  test("曲がり方の罰は λ によらない (見通しの罰だけ λ で変わる)", () => {
+  test("λ = 0 (速さの端) では交差点のコストは 0", () => {
     const noSafety = { ...params, lambda: 0 };
-    expect(calculateEdgeCost(edge("right"), noSafety, { speed: car })).toBeCloseTo(10 + 250);
-    expect(calculateEdgeCost(edge("straight", 0.5), noSafety, { speed: car })).toBeCloseTo(10);
+    expect(calculateEdgeCost(edge("right"), noSafety, { speed: car })).toBe(0);
+    expect(calculateEdgeCost(edge("uturn", 0), noSafety, { speed: car })).toBe(0);
+  });
+
+  test("λ > 0 では、曲がりの罰は λ によらず、見通しの罰だけ λ で変わる", () => {
+    const small = { ...params, lambda: 0.1 };
+    expect(calculateEdgeCost(edge("right"), small, { speed: car })).toBeCloseTo(10 + 250);
+    expect(calculateEdgeCost(edge("straight", 0.5), small, { speed: car })).toBeCloseTo(10.5);
     expect(calculateEdgeCost(edge("straight", 0.5), params, { speed: car })).toBeCloseTo(15);
   });
 
@@ -146,5 +152,49 @@ describe("経路探索", () => {
     const path = pathFind(search, params, ["a"], ["b"], { speed: car });
     expect(path).toContain("x_a_x_w"); // x で左折 (西へ)
     expect(path).not.toContain("x_a_x_e"); // x で右折 (東へ) はしない
+  });
+
+  test("λ = 0 なら、右折があっても距離の短い経路を選ぶ", () => {
+    // a から北へ進んで交差点 x に入る。東回り (右折 → 右折) は 300m、西回り (左折 → 左折) は 340m
+    //
+    //            b
+    //            |
+    //  wn ------ t ---- en
+    //  |                |
+    //  w ------- x ---- e
+    //            |
+    //            a
+    const g = osmGraph(
+      { a: [0, -60], x: [0, 0], w: [-120, 0], e: [100, 0], wn: [-120, 100], en: [100, 100], t: [0, 100], b: [0, 160] },
+      [["a", "x"], ["x", "w"], ["w", "wn"], ["wn", "t"], ["x", "e"], ["e", "en"], ["en", "t"], ["t", "b"]],
+    );
+    const cc = CrossConvert(g);
+    if (cc instanceof Error) throw cc;
+    const search = fold2DegreeEdges(cc);
+    if (search instanceof Error) throw search;
+
+    const shortest = pathFind(search, { ...params, lambda: 0 }, ["a"], ["b"], { speed: car });
+    expect(shortest).toContain("x_a_x_e"); // 距離だけなら右折でも東回り
+    // λ > 0 では右折の罰 (1 回 250m 分) が効いて、40m 長い西回りを選ぶ
+    const safer = pathFind(search, { ...params, lambda: 1 }, ["a"], ["b"], { speed: car });
+    expect(safer).toContain("x_a_x_w");
+  });
+});
+
+describe("道のコスト (λ = 0)", () => {
+  test("時間換算・道の種類の倍率を使わず、距離そのもの", () => {
+    const a = at(0, 0), b = at(0, 100);
+    const road = (highway: string): App.ComputedEdge => ({
+      type: "ComputedEdge", id: "r", begin: "a", end: "b", direction: "both",
+      view_score: 0, width_score: 0, mix_score: 0,
+      segments: [{ begin_coordinate: a, end_coordinate: b, highway, width: null, sidewalk: null, maxspeed: null, lanes: null, tags: {} }],
+    } as App.ComputedEdge);
+    const options = { speed: car, highwayCostFactor: { service: 2 } };
+    const noSafety = { ...params, lambda: 0 };
+    // 生活道路 (30km/h) は時間換算で 2 倍、service は倍率でさらに 2 倍になるはずだが、λ = 0 ではどちらも 100m
+    expect(calculateEdgeCost(road("residential"), noSafety, options)).toBeCloseTo(100, 0);
+    expect(calculateEdgeCost(road("service"), noSafety, options)).toBeCloseTo(100, 0);
+    // λ > 0 では時間換算が効く
+    expect(calculateEdgeCost(road("residential"), { ...params, lambda: 0.001 }, options)).toBeGreaterThan(150);
   });
 });

@@ -29,6 +29,12 @@ function calculateEdgeLength(edge: App.ComputedEdge, highwayCostFactor?: Readonl
 export const INTERSECTION_BASE_COST = 10;
 
 export function calculateEdgeCost(edge: App.ComputedEdge | App.MapVCrossEdge, params: App.SearchParameters, options: PathFindOptions = {}): number {
+  // λ = 0 (速さ⇔安全のスライダーが速さの端) は、純粋に距離だけで比べる (最短距離の経路)。
+  // 時間換算・道の種類の倍率・交差点のコスト (見通し・曲がりの罰) はすべて使わない
+  if (params.lambda <= 0) {
+    return edge.type === "MapVCrossEdge" ? 0 : calculateEdgeLength(edge);
+  }
+
   if (edge.type === "MapVCrossEdge") {
     // 交差点の辺は幅員・混在のスコアを持たないので、道とは別の式にする。
     // - 見通し (PLATEAU): 安全の問題なので、λ (速さ⇔安全) で強さを変える
