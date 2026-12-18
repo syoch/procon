@@ -25,7 +25,7 @@ import { getBoundaryBox } from '$lib/osm/path-boundary';
 import type { PathFindResult } from '$lib/api/path-find';
 import { buildInformationGraph } from './infoGraph';
 import { formatPathScores, summarizePathScores, type IntersectionViewParts, type PathScoreSummary } from '$lib/path_scores';
-import { buildPathDetail, logPathDetail, type PathDetail } from '$lib/path_detail';
+import { buildPathDetail, formatPathDetailLines, logPathDetail, type PathDetail } from '$lib/path_detail';
 import type { OSMCacheManager } from '$lib/osm/types';
 import { cachedFetcher, TableCache } from '$lib/utils/cache';
 import { validatePlateauMesh, type PlateauMeshData } from '$lib/plateau/parse';
@@ -39,7 +39,10 @@ import { join } from 'path';
  */
 export const MAX_SNAP_DISTANCE_M = 200;
 
-/** 経路の辺・ノードごとの詳細をコンソールに出すか (環境変数 PATH_DETAIL_LOG=1 のとき) */
+/**
+ * 経路の辺・ノードごとの詳細を、コンソールにも表で出すか (環境変数 PATH_DETAIL_LOG=1 のとき)
+ * Tracing が有効なら、この設定によらず Tracing には残す (/debug/trace であとから見られる)
+ */
 function isPathDetailLogEnabled(): boolean {
     return env.PATH_DETAIL_LOG === "1";
 }
@@ -305,9 +308,16 @@ export async function doPathFind(
         console.info(
             `幅員データの網羅率 (経路): ${ratio === null ? "-" : (ratio * 100).toFixed(1) + "%"} (${known}/${total} 区間、タイル ${tiles.size} 枚、PLATEAU メッシュ ${meshes.size} 枚、探索 ${pass} 回、${Date.now() - startedAt}ms)`,
         );
-        // 最後の探索 (応答に使った経路) のスコアだけを出す
-        if (scores) console.info(formatPathScores(scores));
-        if (detail) logPathDetail(detail);
+        // 最後の探索 (応答に使った経路) のスコアだけを出す。Tracing にも残して、あとから見返せるようにする
+        if (scores) {
+            const text = formatPathScores(scores);
+            console.info(text);
+            for (const line of text.split("\n")) reqCtx.log(line);
+        }
+        if (detail) {
+            if (isPathDetailLogEnabled()) logPathDetail(detail);
+            for (const line of formatPathDetailLines(detail)) reqCtx.log(line);
+        }
     }
     return result;
 }
@@ -508,8 +518,8 @@ function searchWithWidths(
             : null,
         infoGraph,
     };
-    // 辺・ノードごとの詳細は行数が多いので、環境変数 PATH_DETAIL_LOG=1 のときだけ作る
-    const detail = isPathDetailLogEnabled()
+    // 辺・ノードごとの詳細は行数が多いので、Tracing が有効なとき (requestId がある) か PATH_DETAIL_LOG=1 のときだけ作る
+    const detail = reqCtx.requestId !== undefined || isPathDetailLogEnabled()
         ? buildPathDetail(mapData, pathEdges, pathNodes, intersectionParts, (edge) => calculateEdgeCost(edge, parameters, searchOptions))
         : undefined;
     return { result, scores: summarizePathScores(mapData, pathEdges, intersectionParts), detail };

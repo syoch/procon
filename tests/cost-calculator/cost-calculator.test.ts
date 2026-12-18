@@ -77,8 +77,11 @@ describe("視界スコア (道のカーブ)", () => {
   });
 
   test("基準の最小曲線半径よりきついカーブは、ゆるいカーブより低い", () => {
-    // secondary の基準は 120m
-    expect(viewScore(curve(100, 45, 5), "secondary")).toBeLessThan(viewScore(curve(500, 45, 5), "secondary"));
+    // secondary の基準は 80m (それ以上の半径は満点 1 になる)
+    const tight = viewScore(curve(50, 45, 5), "secondary");
+    const gentle = viewScore(curve(500, 45, 5), "secondary");
+    expect(gentle).toBeCloseTo(1, 6);
+    expect(tight).toBeLessThan(gentle);
   });
 
   test("セグメントの向きがそろっていなくても計算できる", () => {
