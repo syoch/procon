@@ -1,5 +1,5 @@
 import { transientSplit } from '$lib/transient-split';
-import { pathFind } from './path_finder';
+import { calculateEdgeCost, pathFind } from './path_finder';
 import { largestComponentEdges } from '$lib/utils/graph';
 import { MODE_PROFILES } from '$lib/mode_profiles';
 import type { ModeId, ModeProfile } from '$lib/mode_rules';
@@ -27,6 +27,9 @@ import type { RequestContext } from '$lib/tracing/requestContext';
 import { getBoundaryBox } from '$lib/osm/path-boundary';
 import type { PathFindResult } from '$lib/api/path-find';
 import { buildInformationGraph } from './infoGraph';
+import { formatPathScores, summarizePathScores, type IntersectionViewParts, type PathScoreSummary } from '$lib/path_scores';
+import { buildPathDetail, formatPathDetailLines, logPathDetail, type PathDetail } from '$lib/path_detail';
+import { env } from "$env/dynamic/private";
 
 /**
  * 始点・終点を道に吸着したときに許すずれの上限 [m]
@@ -41,6 +44,14 @@ let plateauFetcher: DataFetcher<string, PlateauMeshData> | undefined;
 function getGsiFetcher(): DataFetcher<GsiTile, GsiRoadSegment[]> {
     gsiFetcher ??= cachedFetcher([getGsiTableCache(), getGsiFsCache()], fetchGsiRoadTile);
     return gsiFetcher;
+}
+
+/**
+ * 経路の辺・ノードごとの詳細を、コンソールにも表で出すか (環境変数 PATH_DETAIL_LOG=1 のとき)
+ * Tracing が有効なら、この設定によらず Tracing には残す
+ */
+function isPathDetailLogEnabled(): boolean {
+    return env.PATH_DETAIL_LOG === "1";
 }
 
 /** PLATEAU の取得 fetcher。キャッシュは解決済みのものを組み合わせる */
@@ -153,7 +164,7 @@ export async function doPathFind(
     }
 
     const bbox = getBoundaryBox(begin, end);
-    const rawOsmData = await getOsmDataFetcher().fetch(bbox);
+    const rawOsmData = await reqCtx.measureAsync("osmFetch", () => getOsmDataFetcher().fetch(bbox));
     const profile = mode ? MODE_PROFILES[mode] : undefined;
     // mode 指定時はモードのルールで、未指定時は従来どおり highway 種別だけで絞り込む
     const osmData = profile
@@ -182,17 +193,21 @@ export async function doPathFind(
     const startedAt = Date.now();
     const tiles = new Map<string, GsiTile>();
     const addTiles = (list: GsiTile[]) => list.forEach((tile) => tiles.set(tileKey(tile), tile));
-    addTiles(reqCtx.measure("tilesAlong", () => tilesAlongPath([begin])));
-    addTiles(reqCtx.measure("tilesAlong", () => tilesAlongPath([end])));
+    reqCtx.measure("tilesAlong", () => addTiles(tilesAlongPath([begin])));
+    reqCtx.measure("tilesAlong", () => addTiles(tilesAlongPath([end])));
     const deadline = Date.now() + GSI_FETCH_BUDGET_MS;
     // PLATEAU の建物 (交差点の見通し) も同じように、経路が通る 3 次メッシュだけを取得する
     const plateauEnabled = isPlateauEnabled();
-    const meshes = new Set<string>(plateauEnabled ? [...meshesAlongPath([begin]), ...meshesAlongPath([end])] : []);
+    const meshes = new Set<string>(plateauEnabled
+        ? reqCtx.measure("meshesAlong", () => [...meshesAlongPath([begin]), ...meshesAlongPath([end])])
+        : []);
     const plateauDeadline = Date.now() + PLATEAU_FETCH_BUDGET_MS;
     const plateauFetcher = getPlateauFetcher();
     const gsiFetcher = getGsiFetcher();
 
     let result: PathFindResult;
+    let scores: PathScoreSummary | undefined;
+    let detail: PathDetail | undefined;
     let pass = 1;
     for (; ; pass++) {
         const [gsiSegments, obstacles] = await Promise.all([
@@ -210,13 +225,12 @@ export async function doPathFind(
                 )
                 : Promise.resolve(null),
         ]);
-        result = searchWithWidths(reqCtx, { begin, end, parameters, profile, searchGraph, viewOsmGraph: osmGraph, rawOsmData, bbox }, gsiSegments, obstacles);
+        ({ result, scores, detail } = searchWithWidths(reqCtx, { begin, end, parameters, profile, searchGraph, viewOsmGraph: osmGraph, rawOsmData, bbox }, gsiSegments, obstacles));
         if (!result.found) break;
 
         const coords = result.coords;
-        const newTiles = reqCtx
-            .measure("tilesAlong", () => tilesAlongPath(coords))
-            .filter((tile) => !tiles.has(tileKey(tile)));
+        const newTiles = reqCtx.measure("tilesAlong", () =>
+            tilesAlongPath(coords).filter((tile) => !tiles.has(tileKey(tile))));
         const newMeshes = plateauEnabled ? reqCtx.measure("meshesAlong", () => meshesAlongPath(coords).filter((mesh) => !meshes.has(mesh))) : [];
         const meshesFit = meshes.size + newMeshes.length <= MAX_PLATEAU_MESHES;
         if (newMeshes.length > 0 && !meshesFit) {
@@ -234,8 +248,8 @@ export async function doPathFind(
             console.warn(`国土地理院タイルが上限 ${MAX_GSI_TILES} 枚を超えるため、経路の一部は幅員なしで探索します`);
             break;
         }
-        addTiles(newTiles);
-        addableMeshes.forEach((mesh) => meshes.add(mesh));
+        reqCtx.measure("tilesAlong", () => addTiles(newTiles));
+        reqCtx.measure("meshesAlong", () => addableMeshes.forEach((mesh) => meshes.add(mesh)));
     }
 
     if (result.found) {
@@ -243,6 +257,16 @@ export async function doPathFind(
         console.info(
             `幅員データの網羅率 (経路): ${ratio === null ? "-" : (ratio * 100).toFixed(1) + "%"} (${known}/${total} 区間、タイル ${tiles.size} 枚、PLATEAU メッシュ ${meshes.size} 枚、探索 ${pass} 回、${Date.now() - startedAt}ms)`,
         );
+        // 最後の探索 (応答に使った経路) のスコアだけを出す。Tracing にも残して、あとから見返せるようにする
+        if (scores) {
+            const text = formatPathScores(scores);
+            console.info(text);
+            for (const line of text.split("\n")) reqCtx.log(line);
+        }
+        if (detail) {
+            if (isPathDetailLogEnabled()) logPathDetail(detail);
+            for (const line of formatPathDetailLines(detail)) reqCtx.log(line);
+        }
     }
     return result;
 }
@@ -291,16 +315,31 @@ function searchWithWidths(
     { begin, end, parameters, profile, searchGraph, viewOsmGraph, rawOsmData, bbox }: SearchContext,
     gsiSegments: GsiRoadSegment[],
     obstacles: PlateauObstacleMap | null = null,
-): PathFindResult {
+): { result: PathFindResult; scores?: PathScoreSummary; detail?: PathDetail } {
     // 共有グラフの複製にだけ属性を適用するため、前のパスの幅員や視界スコアは残らない
-    const mapData: App.SearchGraph = structuredClone(searchGraph);
+    const mapData: App.SearchGraph = reqCtx.measure("clone", () => structuredClone(searchGraph));
 
     // 現在のタイル集合で幅員を補完する (単調に埋めるのではなく、毎回この時点の最良の対応を採る)
     reqCtx.measure("gsiWidths", () => applyGsiWidthsToSegments(mapData, new GsiRoadIndex(gsiSegments)));
 
+    // 交差点の中の辺の曲がり方と見通し度を控えておく (経路のスコアの集計用)
+    const intersectionParts = reqCtx.measure("intersectionParts", () => {
+        const parts = new Map<App.EdgeId, IntersectionViewParts>();
+        for (const edge of Object.values(mapData.edges)) {
+            if (edge.type === "MapVCrossEdge") {
+                parts.set(edge.id, { turn: edge.turn ?? "straight", turnAngle: edge.turn_angle ?? 0, plateau: null });
+            }
+        }
+        return parts;
+    });
+
     // 交差点の見通しを視界スコアに掛ける (建物の有無が分からない交差点はそのまま)
     if (obstacles && obstacles.coveredMeshes.size > 0) {
         const visibility = reqCtx.measure("intersectionView", () => computeIntersectionVisibility(viewOsmGraph, new ObstacleIndex(obstacles)));
+        // applyIntersectionVisibility と同じく、進入方向 (begin) の見通し度
+        for (const [id, parts] of intersectionParts) {
+            parts.plateau = visibility.get(mapData.edges[id].begin) ?? null;
+        }
         const applied = reqCtx.measure("applyView", () => applyIntersectionVisibility(mapData, visibility));
         reqCtx.log(`plateau-view height=${obstacles.heightM} obstacles=${obstacles.obstacles.length} meshes=${obstacles.coveredMeshes.size} approaches=${visibility.size} crossEdges=${applied}`);
     }
@@ -332,16 +371,20 @@ function searchWithWidths(
     };
     if (snapDistance.begin > MAX_SNAP_DISTANCE_M) {
         return {
-            found: false,
-            reason: "BEGIN_UNREACHABLE",
-            message: `出発地の近く (${MAX_SNAP_DISTANCE_M}m 以内) に、このモードで通れる道が見つかりません`,
+            result: {
+                found: false,
+                reason: "BEGIN_UNREACHABLE",
+                message: `出発地の近く (${MAX_SNAP_DISTANCE_M}m 以内) に、このモードで通れる道が見つかりません`,
+            },
         };
     }
     if (snapDistance.end > MAX_SNAP_DISTANCE_M) {
         return {
-            found: false,
-            reason: "END_UNREACHABLE",
-            message: `目的地の近く (${MAX_SNAP_DISTANCE_M}m 以内) に、このモードで通れる道が見つかりません`,
+            result: {
+                found: false,
+                reason: "END_UNREACHABLE",
+                message: `目的地の近く (${MAX_SNAP_DISTANCE_M}m 以内) に、このモードで通れる道が見つかりません`,
+            },
         };
     }
 
@@ -351,47 +394,65 @@ function searchWithWidths(
         scoring: profile?.scoring,
         speed: profile?.speed,
         minRoadWidth: profile?.minRoadWidth,
+        turnPenaltySeconds: profile?.turnPenaltySeconds,
     };
     const pathEdges = reqCtx.measure("pathFind", () => pathFind(mapData, parameters, [beginNodeId], [endNodeId], searchOptions));
     if (pathEdges.length <= 0) {
         return {
-            found: false,
-            reason: "NO_ROUTE",
-            message: "経路が見つかりませんでした。",
+            result: {
+                found: false,
+                reason: "NO_ROUTE",
+                message: "経路が見つかりませんでした。",
+            },
         };
     }
-    const pathCoords = pathToCoordinates(mapData, pathEdges, beginNodeId);
-    const pathNodes = pathToNodeIds(mapData, pathEdges, beginNodeId);
-    const infoGraph = buildInformationGraph(mapData, pathEdges, beginNodeId);
+    const pathCoords = reqCtx.measure("pathCoords", () => pathToCoordinates(mapData, pathEdges, beginNodeId));
+    const pathNodes = reqCtx.measure("pathNodes", () => pathToNodeIds(mapData, pathEdges, beginNodeId));
+    const infoGraph = reqCtx.measure("infoGraph", () => buildInformationGraph(mapData, pathEdges, beginNodeId));
 
     // 急カーブの検出 (mode 未指定時は車と同じ基準 (道の基準値のみ) で検出する)
     // 交差点は絞り込む前のデータで判定する (モードで外れた道との交差点も区切るため)
     const sharpTurnMinRadius = profile ? profile.sharpTurnMinRadius : 0;
+    const junctions = sharpTurnMinRadius === undefined
+        ? new Set<string>()
+        : reqCtx.measure("roadJunctions", () => collectRoadJunctions(rawOsmData));
     const sharpTurns = sharpTurnMinRadius === undefined
         ? []
-        : detectSharpTurnsOnPath(mapData, pathEdges, beginNodeId, {
+        : reqCtx.measure("sharpTurns", () => detectSharpTurnsOnPath(mapData, pathEdges, beginNodeId, {
             minRadius: sharpTurnMinRadius,
-            junctions: collectRoadJunctions(rawOsmData),
+            junctions,
             bounds: bbox,
-        });
+        }));
 
     // 幅員の網羅率は経路の区間について求める (タイルは経路の周りだけ取得するため、地図全体では意味のある値にならない)
-    const pathSegments = pathEdges.flatMap((id) => {
-        const edge = mapData.edges[id];
-        return edge && "segments" in edge ? edge.segments : [];
+    const { widthCoverage, totalTime } = reqCtx.measure("pathStats", () => {
+        const segments = pathEdges.flatMap((id) => {
+            const edge = mapData.edges[id];
+            return edge && "segments" in edge ? edge.segments : [];
+        });
+        return {
+            widthCoverage: measureSegmentsWidthCoverage(segments),
+            totalTime: profile
+                ? travelTimeSeconds(profile.speed, segments.map((s) => ({ ...s, distance: distanceOf(s.begin_coordinate, s.end_coordinate) })))
+                : null,
+        };
     });
+    const totalDistance = reqCtx.measure("distance", () => calcTotalDistance(pathCoords));
 
-    return {
+    const result: PathFindResult = {
         found: true,
         coords: pathCoords,
-        totalDistance: calcTotalDistance(pathCoords),
+        totalDistance,
         totalIntersections: countPassedIntersections(mapData, pathNodes),
         sharpTurns,
         snapDistance,
-        widthCoverage: measureSegmentsWidthCoverage(pathSegments),
-        totalTime: profile
-            ? travelTimeSeconds(profile.speed, pathSegments.map((s) => ({ ...s, distance: distanceOf(s.begin_coordinate, s.end_coordinate) })))
-            : null,
+        widthCoverage,
+        totalTime,
         infoGraph,
     };
+    // 辺・ノードごとの詳細は行数が多いので、Tracing が有効なとき (requestId がある) か PATH_DETAIL_LOG=1 のときだけ作る
+    const detail = reqCtx.requestId !== undefined || isPathDetailLogEnabled()
+        ? buildPathDetail(mapData, pathEdges, pathNodes, intersectionParts, (edge) => calculateEdgeCost(edge, parameters, searchOptions))
+        : undefined;
+    return { result, scores: summarizePathScores(mapData, pathEdges, intersectionParts), detail };
 }

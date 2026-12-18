@@ -89,7 +89,16 @@ declare global {
 			group_nodes: NodeId[]
 		};
 
-		/** 交差点変換後の交差点において作成される仮想的なエッジ */
+		/**
+		 * 交差点での曲がり方 (turn.ts)
+		 * straight: 直進 / follow: 道なり (同じ道のまま向きが変わる) / left: 左折 / right: 右折 / uturn: U ターン
+		 */
+		type TurnKind = "straight" | "follow" | "left" | "right" | "uturn";
+
+		/**
+		 * 交差点変換後の交差点において作成される仮想的なエッジ。
+		 * 「begin の進入方向から入り、end の方向へ出る」向き付きの辺 (逆向きは別の辺)
+		 */
 		type MapVCrossEdge = {
 			/** 型を識別するための固定値 */
 			type: "MapVCrossEdge",
@@ -101,10 +110,14 @@ declare global {
 			/** 終点ノード識別子 */
 			end: NodeId;
 
-			/** 回転半径より導出される視界スコア */
+			/** 視界スコア (PLATEAU の建物から求めた、進入方向からの見通し。データが無ければ 1) */
 			view_score: number;
-			/** 通行可能な向き */
+			/** 通行可能な向き (交差点の中の辺は begin → end の "forward") */
 			direction: TravelDirection;
+			/** 曲がり方 (無ければ直進とみなす) */
+			turn?: TurnKind;
+			/** 曲がる角度 [度]。左が正、右が負 */
+			turn_angle?: number;
 		};
 
 

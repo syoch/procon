@@ -1,4 +1,3 @@
-import { distanceOf } from "./utils/haversine";
 import { scoreMix, scoreWidth } from "./mode_scoring";
 
 /**
@@ -247,6 +246,75 @@ function calculateMixScore(sidewalk, highway) {
 }
 
 /**
+ * 継ぎ目の前後で向きを比べる範囲 [m]。継ぎ目から道に沿ってこの距離だけ手前の点と先の点を取る。
+ * 数 m おきの頂点のわずかな折れ曲がり (OSM の描き方のぶれ) は、前後 30m の範囲で見ると打ち消し合う。
+ * residential の最小曲線半径 30m のカーブ (90° で約 47m) は、この範囲で十分とらえられる
+ */
+const VIEW_HALF_WINDOW_M = 15;
+
+const EARTH_RADIUS_M = 6371008.8;
+
+/**
+ * セグメント列を、進行方向に並んだ折れ線 (平面座標 [m]) に直す。
+ * セグメントの向きがそろっていなくても、共有する端点をたどってつなぐ。
+ * points[i] と points[i + 1] が segments[i] の両端、cum[i] が始点から points[i] までの道のり。
+ *
+ * @param {App.Segment[]} segments
+ * @returns {{ points: { x: number, y: number }[], cum: number[] } | null} つながっていない所があれば null
+ */
+function toPolyline(segments) {
+  const origin = segments[0].begin_coordinate;
+  const cosLat0 = Math.cos((origin.lat * Math.PI) / 180);
+  /** @param {App.Coordinate} c */
+  const toXY = (c) => ({
+    x: (((c.lng - origin.lng) * Math.PI) / 180) * cosLat0 * EARTH_RADIUS_M,
+    y: (((c.lat - origin.lat) * Math.PI) / 180) * EARTH_RADIUS_M,
+  });
+  /** @param {App.Coordinate} a @param {App.Coordinate} b */
+  const same = (a, b) => a.lat === b.lat && a.lng === b.lng;
+
+  // 最初のセグメントは、次のセグメントとつながる側を終点にする
+  let [first, last] = [segments[0].begin_coordinate, segments[0].end_coordinate];
+  const second = segments[1];
+  if (second && (same(first, second.begin_coordinate) || same(first, second.end_coordinate))) {
+    [first, last] = [last, first];
+  }
+  const coords = [first, last];
+  for (let i = 1; i < segments.length; i++) {
+    const seg = segments[i];
+    if (same(seg.begin_coordinate, last)) last = seg.end_coordinate;
+    else if (same(seg.end_coordinate, last)) last = seg.begin_coordinate;
+    else return null;
+    coords.push(last);
+  }
+
+  const points = coords.map(toXY);
+  const cum = [0];
+  for (let i = 1; i < points.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  }
+  return { points, cum };
+}
+
+/**
+ * 折れ線の上の、始点から道のり s [m] の点 (折れ線からはみ出す場合は端の点)
+ * @param {{ points: { x: number, y: number }[], cum: number[] }} polyline
+ * @param {number} s
+ */
+function pointAlong({ points, cum }, s) {
+  if (s <= 0) return points[0];
+  if (s >= cum[cum.length - 1]) return points[points.length - 1];
+  let i = 0;
+  while (cum[i + 1] < s) i++;
+  const len = cum[i + 1] - cum[i];
+  const t = len > 0 ? (s - cum[i]) / len : 0;
+  return {
+    x: points[i].x + (points[i + 1].x - points[i].x) * t,
+    y: points[i].y + (points[i + 1].y - points[i].y) * t,
+  };
+}
+
+/**
  * 視界スコア・道の曲率計算
  * @param {App.FoldedEdge} folded_edge
  * @param {string | undefined} primary_highway
@@ -257,37 +325,29 @@ function calculateViewScore(folded_edge,primary_highway) {
     /* console.log("folded_edgeのセグメントが1つしかないため、視界スコアを最大値に設定します。"); */
     return 1.0; // 直線道路の場合は視界スコアを最大値に設定
   }
+  // セグメントを進行方向に並んだ折れ線 (平面座標 [m]) に直す
+  const polyline = toPolyline(folded_edge.segments);
+  if (polyline === null) {
+    console.warn("folded_edgeのセグメントが連結されていません。");
+    return 0; //セグメントが連結されていない場合は視界スコアを0に設定
+  }
+
   const scores = [];
   for(let i=0;i<folded_edge.segments.length-1;i++){
     let vec1x,vec1y,vec2x,vec2y;
 
     const firstSeg = folded_edge.segments[i];
-    const nextSeg = folded_edge.segments[i + 1];
-    
-    if(firstSeg.end_coordinate.lng === nextSeg.begin_coordinate.lng && firstSeg.end_coordinate.lat === nextSeg.begin_coordinate.lat){
-      vec1x=firstSeg.begin_coordinate.lng - firstSeg.end_coordinate.lng;
-      vec1y=firstSeg.begin_coordinate.lat - firstSeg.end_coordinate.lat;
-      vec2x=nextSeg.end_coordinate.lng - nextSeg.begin_coordinate.lng;
-      vec2y=nextSeg.end_coordinate.lat - nextSeg.begin_coordinate.lat;
-    } else if(firstSeg.begin_coordinate.lng === nextSeg.begin_coordinate.lng && firstSeg.begin_coordinate.lat === nextSeg.begin_coordinate.lat){
-      vec1x=firstSeg.end_coordinate.lng - firstSeg.begin_coordinate.lng;
-      vec1y=firstSeg.end_coordinate.lat - firstSeg.begin_coordinate.lat;
-      vec2x=nextSeg.end_coordinate.lng - nextSeg.begin_coordinate.lng;
-      vec2y=nextSeg.end_coordinate.lat - nextSeg.begin_coordinate.lat;
-    } else if(firstSeg.begin_coordinate.lng === nextSeg.end_coordinate.lng && firstSeg.begin_coordinate.lat === nextSeg.end_coordinate.lat){
-      vec1x=firstSeg.end_coordinate.lng - firstSeg.begin_coordinate.lng;
-      vec1y= firstSeg.end_coordinate.lat - firstSeg.begin_coordinate.lat;
-      vec2x=nextSeg.begin_coordinate.lng - nextSeg.end_coordinate.lng;
-      vec2y=nextSeg.begin_coordinate.lat - nextSeg.end_coordinate.lat;
-    } else if(firstSeg.end_coordinate.lng === nextSeg.end_coordinate.lng && firstSeg.end_coordinate.lat === nextSeg.end_coordinate.lat){
-      vec1x=firstSeg.begin_coordinate.lng - firstSeg.end_coordinate.lng;
-      vec1y=firstSeg.begin_coordinate.lat - firstSeg.end_coordinate.lat;
-      vec2x=nextSeg.begin_coordinate.lng - nextSeg.end_coordinate.lng;
-      vec2y=nextSeg.begin_coordinate.lat - nextSeg.end_coordinate.lat;
-    } else {
-      console.warn("folded_edgeのセグメントが連結されていません。");
-      return 0; //セグメントが連結されていない場合は視界スコアを0に設定
-    }
+
+    // 継ぎ目 (firstSeg と次のセグメントの共有点) から、道に沿って VIEW_HALF_WINDOW_M だけ手前の点・先の点へのベクトルを作る
+    // (隣のセグメントだけを見ると、細かい頂点のわずかな折れ曲がりで曲率が大きくなりすぎるため)
+    const joint = polyline.points[i + 1];
+    const jointDistance = polyline.cum[i + 1];
+    const backPoint = pointAlong(polyline, jointDistance - VIEW_HALF_WINDOW_M);
+    const aheadPoint = pointAlong(polyline, jointDistance + VIEW_HALF_WINDOW_M);
+    vec1x = backPoint.x - joint.x;
+    vec1y = backPoint.y - joint.y;
+    vec2x = aheadPoint.x - joint.x;
+    vec2y = aheadPoint.y - joint.y;
  // --- 2. 高速内積計算（関数呼び出しオーバーヘッドの削減） ---
     const dot = vec1x * vec2x + vec1y * vec2y;
     const mag1 = Math.sqrt(vec1x * vec1x + vec1y * vec1y);
@@ -302,12 +362,8 @@ function calculateViewScore(folded_edge,primary_highway) {
     const cosAngle = Math.min(Math.max(dot / (mag1 * mag2), -1), 1);
     const angle = Math.PI - Math.acos(cosAngle);
 
-    // 距離の計算: Leaflet を使い前後のセグメント長の平均を算出
-    const firstnode1 = firstSeg.begin_coordinate;
-    const firstnode2 = firstSeg.end_coordinate;
-    const nextnode1 = nextSeg.begin_coordinate;
-    const nextnode2 = nextSeg.end_coordinate;
-    const distance = (distanceOf(firstnode1,firstnode2) + distanceOf(nextnode1, nextnode2)) / 2;
+    // 距離: 向きを比べた範囲の半分 (手前の点・先の点までの道のり)。セグメントの長さによらず一定にする
+    const distance = VIEW_HALF_WINDOW_M;
 
     if (distance > 0) {
       const curv = angle / distance;
@@ -332,6 +388,13 @@ function calculateViewScore(folded_edge,primary_highway) {
 
 /**
  * 視界スコア・道の曲率計算
+ *
+ * 道路構造令 第15条の最小曲線半径 (縮小値) を、道路の種類ごとの基準の半径とする。
+ * 日本の OSM では trunk = 一般国道、primary = 主要地方道、secondary = 一般の県道 (motorway が高速道路) なので、
+ * 市街地の一般道の設計速度 (60km/h → 120m、50km/h → 80m) に合わせている。
+ * スコアは「基準の半径以上なら 1、それよりきついカーブは R / 基準の半径」。
+ * 例: 基準 120m の道で半径 60m のカーブは 0.5、30m のカーブは 0.25
+ *
  * @param {number} curv
  * @param {string | undefined} highway
  * @param {string | undefined} primary_highway
@@ -345,13 +408,13 @@ function curvature_ratio(curv, highway,primary_highway) {
        standard_curv=1/570; // 高速道路(歩行者・自転車禁止)
         break;
       case "trunk":
-      standard_curv=1/380;
+      standard_curv=1/120; // 一般国道 (日本の OSM の trunk)。設計速度 60km/h 相当
       break;
     case "primary":
-      standard_curv=1/230;
+      standard_curv=1/120; // 主要地方道。設計速度 60km/h 相当
       break;
     case "secondary":
-      standard_curv=1/120;
+      standard_curv=1/80; // 一般の県道。設計速度 50km/h 相当
       break;
     case "tertiary":
       standard_curv=1/80;
@@ -370,13 +433,13 @@ function curvature_ratio(curv, highway,primary_highway) {
           standard_curv=1/570; // 高速道路(歩行者・自転車禁止)
           break;
         case "trunk":
-          standard_curv=1/380;
+          standard_curv=1/120; // 一般国道 (日本の OSM の trunk)。設計速度 60km/h 相当
           break;
         case "primary":
-          standard_curv=1/230;
+          standard_curv=1/120; // 主要地方道。設計速度 60km/h 相当
           break;
         case "secondary":
-          standard_curv=1/120;
+          standard_curv=1/80; // 一般の県道。設計速度 50km/h 相当
           break;
         case "tertiary":
           standard_curv=1/80;
@@ -394,6 +457,9 @@ function curvature_ratio(curv, highway,primary_highway) {
           break;
         }
       }
-  const score=1.0-curv/standard_curv;
+  // 基準の半径以上のカーブは満点。基準よりきついカーブだけ、半径の比 (R / 基準の半径) で減点する
+  // (曲率は 1/R なので、R / 基準の半径 = 基準の曲率 / 曲率)
+  if (curv <= 0) return 1.0;
+  const score=standard_curv/curv;
   return Math.min(1.0, Math.max(0.0, score));
 }
