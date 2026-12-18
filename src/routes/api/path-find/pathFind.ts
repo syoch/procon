@@ -1,5 +1,5 @@
 import { transientSplit } from '$lib/transient-split';
-import { pathFind } from './path_finder';
+import { calculateEdgeCost, pathFind } from './path_finder';
 import { largestComponentEdges } from '$lib/utils/graph';
 import { MODE_PROFILES } from '$lib/mode_profiles';
 import type { ModeId, ModeProfile } from '$lib/mode_rules';
@@ -24,6 +24,8 @@ import type { RequestContext } from '$lib/tracing/requestContext';
 import { getBoundaryBox } from '$lib/osm/path-boundary';
 import type { PathFindResult } from '$lib/api/path-find';
 import { buildInformationGraph } from './infoGraph';
+import { formatPathScores, summarizePathScores, type IntersectionViewParts, type PathScoreSummary } from '$lib/path_scores';
+import { buildPathDetail, formatPathDetailLines, logPathDetail, type PathDetail } from '$lib/path_detail';
 import type { OSMCacheManager } from '$lib/osm/types';
 import { cachedFetcher, TableCache } from '$lib/utils/cache';
 import { validatePlateauMesh, type PlateauMeshData } from '$lib/plateau/parse';
@@ -36,6 +38,14 @@ import { join } from 'path';
  * これより遠い道にしか吸着できない場合は、間違った場所への経路を黙って返さないように「到達できない」とする (仮の値)
  */
 export const MAX_SNAP_DISTANCE_M = 200;
+
+/**
+ * 経路の辺・ノードごとの詳細を、コンソールにも表で出すか (環境変数 PATH_DETAIL_LOG=1 のとき)
+ * Tracing が有効なら、この設定によらず Tracing には残す (/debug/trace であとから見られる)
+ */
+function isPathDetailLogEnabled(): boolean {
+    return env.PATH_DETAIL_LOG === "1";
+}
 
 /** OSM のキャッシュと同じディレクトリの下の plateau/ に保存する */
 function getPlateauCacheDir(): string {
@@ -173,6 +183,7 @@ export async function doPathFind(
     // 大型トラックは removeNarrowEdges を交差点変換より先に掛ける必要があるため、ループの中で作り直す。
     let osmGraph: App.OSMGraph | undefined;
     let crossGraph: App.CrossConvertedGraph | undefined;
+    let baseViewScores: Map<App.EdgeId, number> | undefined;
     if (profile?.minRoadWidth === undefined) {
         const graph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
         const converted = reqCtx.measure("crossConvert", () => CrossConvert(graph));
@@ -181,6 +192,11 @@ export async function doPathFind(
         }
         osmGraph = graph;
         crossGraph = converted;
+        // 見通しを掛ける前の視界スコア (曲がる角度だけで決まる値)。パスごとにここへ戻してから掛け直す
+        baseViewScores = new Map();
+        for (const edge of Object.values(converted.edges)) {
+            if (edge.type === "MapVCrossEdge") baseViewScores.set(edge.id, edge.view_score);
+        }
     }
 
     // 国土地理院の幅員は、探索範囲全体ではなく経路の周りのタイルだけ使う (長い経路でタイル数の上限を超えないようにするため)。
@@ -240,6 +256,8 @@ export async function doPathFind(
     ], fetchGsiRoadTile);
 
     let result: PathFindResult;
+    let scores: PathScoreSummary | undefined;
+    let detail: PathDetail | undefined;
     let pass = 1;
     for (; ; pass++) {
         const [gsiSegments, obstacles] = await Promise.all([
@@ -257,7 +275,7 @@ export async function doPathFind(
                 )
                 : Promise.resolve(null),
         ]);
-        result = searchWithWidths(reqCtx, { begin, end, parameters, profile, osmGraph, crossGraph, osmData, rawOsmData, bbox }, gsiSegments, obstacles);
+        ({ result, scores, detail } = searchWithWidths(reqCtx, { begin, end, parameters, profile, osmGraph, crossGraph, baseViewScores, osmData, rawOsmData, bbox }, gsiSegments, obstacles));
         if (!result.found) break;
 
         const coords = result.coords;
@@ -290,6 +308,16 @@ export async function doPathFind(
         console.info(
             `幅員データの網羅率 (経路): ${ratio === null ? "-" : (ratio * 100).toFixed(1) + "%"} (${known}/${total} 区間、タイル ${tiles.size} 枚、PLATEAU メッシュ ${meshes.size} 枚、探索 ${pass} 回、${Date.now() - startedAt}ms)`,
         );
+        // 最後の探索 (応答に使った経路) のスコアだけを出す。Tracing にも残して、あとから見返せるようにする
+        if (scores) {
+            const text = formatPathScores(scores);
+            console.info(text);
+            for (const line of text.split("\n")) reqCtx.log(line);
+        }
+        if (detail) {
+            if (isPathDetailLogEnabled()) logPathDetail(detail);
+            for (const line of formatPathDetailLines(detail)) reqCtx.log(line);
+        }
     }
     return result;
 }
@@ -326,6 +354,8 @@ type SearchContext = {
      * それ以外のモードは 1 回だけ作ってパス間で共有する。
      */
     crossGraph: App.CrossConvertedGraph | undefined;
+    /** crossGraph の交差点の中の辺の、見通しを掛ける前の視界スコア (crossGraph を共有するときだけ) */
+    baseViewScores: Map<App.EdgeId, number> | undefined;
     /** モードで絞り込んだ地図データ (大型トラックのグラフをループの中で作り直すのに使う) */
     osmData: App.OSMData;
     /** 絞り込む前の地図データ (急カーブの交差点の判定に使う) */
@@ -341,16 +371,18 @@ type SearchContext = {
  */
 function searchWithWidths(
     reqCtx: RequestContext,
-    { begin, end, parameters, profile, crossGraph: sharedCrossGraph, osmGraph, osmData, rawOsmData, bbox }: SearchContext,
+    { begin, end, parameters, profile, crossGraph: sharedCrossGraph, baseViewScores, osmGraph, osmData, rawOsmData, bbox }: SearchContext,
     gsiSegments: GsiRoadSegment[],
     obstacles: PlateauObstacleMap | null = null,
-): PathFindResult {
+): { result: PathFindResult; scores?: PathScoreSummary; detail?: PathDetail } {
     let crossGraph: App.CrossConvertedGraph;
     let viewOsmGraph: App.OSMGraph;
     if (sharedCrossGraph && osmGraph) {
         // 前のパスで補完した幅員を OSM の値に戻す (幅員で道は除去しないので、トポロジは変わらない)
         for (const edge of Object.values(sharedCrossGraph.edges)) {
             if (edge.type === "MapVCrossEdge") {
+                // 前のパスで掛けた見通しを外す (掛け直すのは下の applyIntersectionVisibility)
+                edge.view_score = baseViewScores?.get(edge.id) ?? edge.view_score;
                 continue;
             }
             edge.width = osmGraph.edges[edge.id]?.width ?? null;
@@ -377,9 +409,21 @@ function searchWithWidths(
         viewOsmGraph = graph;
     }
 
+    // 交差点の中の辺の曲がり方と PLATEAU の見通し度を控えておく (経路のスコアの集計用)
+    const intersectionParts = new Map<App.EdgeId, IntersectionViewParts>();
+    for (const edge of Object.values(crossGraph.edges)) {
+        if (edge.type === "MapVCrossEdge") {
+            intersectionParts.set(edge.id, { turn: edge.turn ?? "straight", turnAngle: edge.turn_angle ?? 0, plateau: null });
+        }
+    }
+
     // 交差点の見通しを視界スコアに掛ける (建物の有無が分からない交差点はそのまま)
     if (obstacles && obstacles.coveredMeshes.size > 0) {
         const visibility = reqCtx.measure("intersectionView", () => computeIntersectionVisibility(viewOsmGraph, new ObstacleIndex(obstacles)));
+        // applyIntersectionVisibility と同じく、進入方向 (begin) の見通し度
+        for (const [id, parts] of intersectionParts) {
+            parts.plateau = visibility.get(crossGraph.edges[id].begin) ?? null;
+        }
         const applied = reqCtx.measure("applyView", () => applyIntersectionVisibility(crossGraph, visibility));
         reqCtx.log(`plateau-view height=${obstacles.heightM} obstacles=${obstacles.obstacles.length} meshes=${obstacles.coveredMeshes.size} approaches=${visibility.size} crossEdges=${applied}`);
     }
@@ -406,16 +450,20 @@ function searchWithWidths(
     };
     if (snapDistance.begin > MAX_SNAP_DISTANCE_M) {
         return {
-            found: false,
-            reason: "BEGIN_UNREACHABLE",
-            message: `出発地の近く (${MAX_SNAP_DISTANCE_M}m 以内) に、このモードで通れる道が見つかりません`,
+            result: {
+                found: false,
+                reason: "BEGIN_UNREACHABLE",
+                message: `出発地の近く (${MAX_SNAP_DISTANCE_M}m 以内) に、このモードで通れる道が見つかりません`,
+            },
         };
     }
     if (snapDistance.end > MAX_SNAP_DISTANCE_M) {
         return {
-            found: false,
-            reason: "END_UNREACHABLE",
-            message: `目的地の近く (${MAX_SNAP_DISTANCE_M}m 以内) に、このモードで通れる道が見つかりません`,
+            result: {
+                found: false,
+                reason: "END_UNREACHABLE",
+                message: `目的地の近く (${MAX_SNAP_DISTANCE_M}m 以内) に、このモードで通れる道が見つかりません`,
+            },
         };
     }
 
@@ -424,13 +472,16 @@ function searchWithWidths(
         highwayCostFactor: profile?.highwayCostFactor,
         scoring: profile?.scoring,
         speed: profile?.speed,
+        turnPenaltySeconds: profile?.turnPenaltySeconds,
     };
     const pathEdges = reqCtx.measure("pathFind", () => pathFind(mapData, parameters, [beginNodeId], [endNodeId], searchOptions));
     if (pathEdges.length <= 0) {
         return {
-            found: false,
-            reason: "NO_ROUTE",
-            message: "経路が見つかりませんでした。",
+            result: {
+                found: false,
+                reason: "NO_ROUTE",
+                message: "経路が見つかりませんでした。",
+            },
         };
     }
     const pathCoords = pathToCoordinates(mapData, pathEdges, beginNodeId);
@@ -454,7 +505,7 @@ function searchWithWidths(
         return edge && "segments" in edge ? edge.segments : [];
     });
 
-    return {
+    const result: PathFindResult = {
         found: true,
         coords: pathCoords,
         totalDistance: calcTotalDistance(pathCoords),
@@ -467,4 +518,9 @@ function searchWithWidths(
             : null,
         infoGraph,
     };
+    // 辺・ノードごとの詳細は行数が多いので、Tracing が有効なとき (requestId がある) か PATH_DETAIL_LOG=1 のときだけ作る
+    const detail = reqCtx.requestId !== undefined || isPathDetailLogEnabled()
+        ? buildPathDetail(mapData, pathEdges, pathNodes, intersectionParts, (edge) => calculateEdgeCost(edge, parameters, searchOptions))
+        : undefined;
+    return { result, scores: summarizePathScores(mapData, pathEdges, intersectionParts), detail };
 }

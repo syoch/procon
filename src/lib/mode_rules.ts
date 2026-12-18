@@ -14,6 +14,7 @@
 import type { RoadWidthLimit } from "./road_width";
 import type { ScoringProfile } from "./mode_scoring";
 import type { SpeedProfile } from "../routes/api/path-find/travel_speed";
+import type { TurnPenaltySeconds } from "./turn";
 
 export type ModeId = "walk" | "bicycle" | "car" | "motorcycle" | "truck";
 
@@ -78,6 +79,11 @@ export type ModeProfile = {
    * 徒歩・自転車は速度一定 (経路は距離のまま。所要時間の表示だけに使う)
    */
   speed: SpeedProfile;
+  /**
+   * 交差点での曲がり方ごとの罰 [秒] (turn.ts)。何秒の遠回りに相当するかで決め、探索ではモードの速度で距離に直す。
+   * 省略時は DEFAULT_TURN_PENALTY_SECONDS (車を想定した値)
+   */
+  turnPenaltySeconds?: TurnPenaltySeconds;
   /** 既定の探索パラメータ */
   defaultParameters: App.SearchParameters;
 };

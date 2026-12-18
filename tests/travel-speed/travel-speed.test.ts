@@ -136,11 +136,15 @@ describe("pathFind: 車系は所要時間で、徒歩は距離で経路を選ぶ
       },
     };
   }
-  // スコアの影響を除くため λ = 0 (速さだけで選ぶ)
-  const params = { ...MODE_PROFILES.car.defaultParameters, lambda: 0 };
+  // スコアの影響をほぼ除くため、λ はごく小さくする
+  // (λ = 0 は距離だけで比べる「最短距離」なので、時間換算を確かめるには使えない)
+  const params = { ...MODE_PROFILES.car.defaultParameters, lambda: 0.001 };
 
   test("車は遠回りでも速い幹線を選ぶ", () => {
     expect(pathFind(graph(), params, ["A"], ["B"], { speed: car })).toEqual(["AC", "CB"]);
+  });
+  test("λ = 0 (速さの端) なら、車でも距離の短い住宅地の道を選ぶ", () => {
+    expect(pathFind(graph(), { ...params, lambda: 0 }, ["A"], ["B"], { speed: car })).toEqual(["AB"]);
   });
   test("想定速度を渡さない (従来) と、短い住宅地の道を選ぶ", () => {
     expect(pathFind(graph(), params, ["A"], ["B"])).toEqual(["AB"]);
