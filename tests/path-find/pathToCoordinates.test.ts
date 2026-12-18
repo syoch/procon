@@ -52,6 +52,7 @@ function compEdge(
 		width_score: 0,
 		view_score: 0,
 		mix_score: 0,
+		min_known_width: 3,
 	};
 }
 

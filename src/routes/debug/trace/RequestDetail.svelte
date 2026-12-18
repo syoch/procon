@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { RequestRecord } from "$lib/tracing";
+  import type { PerfMeasurement, RequestRecord } from "$lib/tracing";
 
   let {
     request,
@@ -15,7 +15,11 @@
         0,
       ),
   );
-  const formatter = new Intl.NumberFormat("ja-JP");
+  const formatter = new Intl.NumberFormat("ja-JP", {
+    maximumFractionDigits: 0,
+  });
+
+  let showAbsTiming = $state(false);
 
   // pathFind.ts が Tracing に残す経路の詳細 (path_detail.ts の formatPathDetailLines)。
   // 「path-edge {JSON}」「path-node {JSON}」の行は、ふつうのログとは分けて表にする
@@ -57,6 +61,20 @@
   {/if}
 {/snippet}
 
+{#snippet timing(p: PerfMeasurement["entries"][number])}
+  <tr>
+    <td>{p.name}</td>
+    {#if showAbsTiming}
+      <td>{@render duration_us(p.startTime * 1000)}</td>
+      <td>{@render duration_us(p.endTime * 1000)}</td>
+    {/if}
+    <td>{@render duration_us((p.endTime - p.startTime) * 1000)}</td>
+    <td>{@render duration_us(p.userDuration)}</td>
+    <td>{@render duration_us(p.systemDuration)}</td>
+    <td>{(((p.endTime - p.startTime) / wholeTime) * 100).toFixed(2)}%</td>
+  </tr>
+{/snippet}
+
 <table>
   <thead>
     <tr>
@@ -88,6 +106,10 @@
   <thead>
     <tr>
       <th>label</th>
+      {#if showAbsTiming}
+        <th>start</th>
+        <th>end</th>
+      {/if}
       <th>wall</th>
       <th>user</th>
       <th>system</th>
@@ -96,15 +118,7 @@
   </thead>
   <tbody>
     {#each request.perf.entries as p}
-      {let wallTime = p.endTime - p.startTime}
-      {let percent = (wallTime / wholeTime) * 100}
-      <tr>
-        <td>{p.name}</td>
-        <td>{@render duration_us(wallTime * 1000)}</td>
-        <td>{@render duration_us(p.userDuration)}</td>
-        <td>{@render duration_us(p.systemDuration)}</td>
-        <td>{percent.toFixed(2)}%</td>
-      </tr>
+      {@render timing(p)}
     {/each}
   </tbody>
 </table>

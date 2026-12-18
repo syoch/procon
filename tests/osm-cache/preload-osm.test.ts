@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { getBoundaryBox } from "../../src/lib/osm/path-boundary";
 
-const { requireOSMData } = vi.hoisted(() => ({
-  requireOSMData: vi.fn(async (_reqCtx: unknown, _bbox: unknown) => ({ elements: [] })),
-}));
+const { getOsmDataFetcher, osmFetch } = vi.hoisted(() => {
+  const osmFetch = vi.fn(async (_boundary: unknown) => ({ elements: [] }));
+  return {
+    osmFetch,
+    getOsmDataFetcher: () => ({ fetch: osmFetch }),
+  };
+});
 
 const { env } = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
@@ -11,18 +15,16 @@ const { env } = vi.hoisted(() => ({
 
 vi.mock("$env/dynamic/private", () => ({ env }));
 vi.mock("../../src/lib/osm", () => ({
-  requireOSMData,
+  getOsmDataFetcher,
   OSMCellLimitError: class OSMCellLimitError extends Error { },
 }));
-vi.mock("../../src/lib/osm/fs-cache-manager", () => ({ getCacheManager: () => { } }));
-vi.mock("../../src/lib/osm/osm-fetcher", () => ({ overpassFetcher: vi.fn() }));
 
 import { POST } from "../../src/routes/api/preload-osm/+server";
 
 const SELF = "http://127.0.0.1:3001/api/interpreter";
 
 beforeEach(() => {
-  requireOSMData.mockClear();
+  osmFetch.mockClear();
   delete env.OSM_SELF_HOSTED_ENDPOINT;
   delete env.OSM_SELF_HOSTED_COVERAGE;
 });
@@ -40,20 +42,20 @@ test("両端点からは経路探索と同じ範囲を温める", async () => {
   const res = await post({ begin, end });
 
   expect(res.status).toBe(200);
-  expect(requireOSMData.mock.calls[0][1]).toEqual(getBoundaryBox(begin, end));
+  expect(osmFetch.mock.calls[0][0]).toEqual(getBoundaryBox(begin, end));
 });
 
 test("片端点だけならその周辺を温める", async () => {
   const res = await post({ begin });
 
   expect(res.status).toBe(200);
-  expect(requireOSMData.mock.calls[0][1]).toEqual(getBoundaryBox(begin, begin));
+  expect(osmFetch.mock.calls[0][0]).toEqual(getBoundaryBox(begin, begin));
 });
 
 test("端点が無ければ 400", async () => {
   const res = await post({});
   expect(res.status).toBe(400);
-  expect(requireOSMData).not.toHaveBeenCalled();
+  expect(osmFetch).not.toHaveBeenCalled();
 });
 
 describe("ルーティング有効時の先読み", () => {
@@ -65,7 +67,7 @@ describe("ルーティング有効時の先読み", () => {
     const res = await post({ begin, end });
 
     expect(res.status).toBe(200);
-    expect(requireOSMData).not.toHaveBeenCalled();
+    expect(osmFetch).not.toHaveBeenCalled();
   });
 
   test("カバレッジ外なら先読みする", async () => {
@@ -76,7 +78,7 @@ describe("ルーティング有効時の先読み", () => {
     const res = await post({ begin, end });
 
     expect(res.status).toBe(200);
-    expect(requireOSMData).toHaveBeenCalled();
+    expect(osmFetch).toHaveBeenCalled();
   });
 
   test("跨ぐセルは外部が担当するので先読みする", async () => {
@@ -88,7 +90,7 @@ describe("ルーティング有効時の先読み", () => {
 
     expect(res.status).toBe(200);
     // 跨ぐセルと外のセルが先読み対象になる
-    expect(requireOSMData).toHaveBeenCalled();
+    expect(osmFetch).toHaveBeenCalled();
   });
 
   test("ルーティングが無効なら現行どおり全部先読みする", async () => {
@@ -96,7 +98,7 @@ describe("ルーティング有効時の先読み", () => {
     const res = await post({ begin, end });
 
     expect(res.status).toBe(200);
-    expect(requireOSMData).toHaveBeenCalledTimes(1);
-    expect(requireOSMData.mock.calls[0][1]).toEqual(getBoundaryBox(begin, end));
+    expect(osmFetch).toHaveBeenCalledTimes(1);
+    expect(osmFetch.mock.calls[0][0]).toEqual(getBoundaryBox(begin, end));
   });
 });

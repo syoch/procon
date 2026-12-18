@@ -11,6 +11,7 @@ Issue #60 / PR #61 で実装（2026-09-18）。
 ## 配置
 
 `src/lib/osm/` にサーバ側プロキシとディスクキャッシュを実装。
+キャッシュの 2 層は `cache.ts` が組み立てる。
 
 ## クエリの範囲
 
@@ -45,7 +46,7 @@ Issue #60 / PR #61 で実装（2026-09-18）。
 検索できる距離の上限にもなり、対角でおよそ 35km までになる。
 仮の値で、`log_lines` の requested / fetch と取得要素数の実測で見直す。
 
-セル数が上限を超えるときは Overpass を叩かず、`requireOSMData` が `OSMCellLimitError` を throw する。
+セル数が上限を超えるときは Overpass を叩かず、`osmFetcher` が `OSMCellLimitError` を throw する。
 `/api/path-find` は 422 と利用者向けのメッセージを返す。
 `/api/preload-osm` も 422 を返す。
 定期更新も 1 回に処理する失効セルを `MAX_OSM_CELLS` 枚までにし、残りは次回に回す。
@@ -61,24 +62,22 @@ Issue #60 / PR #61 で実装（2026-09-18）。
 - 端点は連続で変わりうるので 400ms デバウンスする。
 - 検索は先読みを待たない。検索開始時に未実行の先読みは捨てる。
 - 閲覧中の pan/zoom では先読みを出さない。
-- 先読みと経路探索が重なったときは `requireOSMData` が進行中の取得を共有する。
+- 先読みと経路探索が重なったときは `ongoingDedupedFetcher` が進行中の取得を共有する。
 
 ## 同時取得とレート制限
 
 `preload-osm` と `path-find` は別リクエストだが同一プロセスで動く。
-`requireOSMData` は進行中の取得をセル (1/64° 格子) ごとの promise として共有する (`index.ts` の `inFlightFetches`)。
-1 回のクエリが覆う各セルに同じ promise を登録し、後続の要求はセルキーで直接引く。
-要求セルのうち進行中の取得が覆う分はその promise を await し、欠けたセルだけを 1 クエリで取得する。
+`ongoingDedupedFetcher` が進行中の取得をセル単位の promise として共有する。
+セルの境界は座標オブジェクトなので、`boundaryCacheKey` で文字列にしてから Map のキーにする。
+後続の要求は同じセルを promise へ join し、欠けたセルだけを取得する。
 範囲が少し違っても重なるセルは 1 回の取得で賄う。
-まとめた結果は両方の呼び出しがそれぞれキャッシュへ書く (同じ内容を書くだけなので壊れない)。
 
-- まとめはプロセス内のメモリで持つ。複数プロセスに分けると Overpass はプロセスごとに 1 回になる。
+- まとめは fetcher インスタンスのメモリで持つ。複数プロセスに分けると Overpass はプロセスごとに 1 回になる。
 - 完全一致・覆う範囲・重なる範囲の同時 fetch が重複しないことは `tests/osm-cache/index.test.ts` で検証している。
-- fetch がハングすると `finally` が走らず entry が残る
-- コードには undici の header / body timeout が 300 秒と書かれているが、設定の根拠は未確認
-- その間その範囲を再取得できないのを避けるため、entry は 60 秒で外す (`IN_FLIGHT_TTL_MS`)。fetch 自体は中断しない。
+- 取得が reject しても `finally` が entry を外す。同じキーに別の取得が入っていても外さない。
+- `osmFetcher` は 60 秒でタイムアウトする。ハングした取得は promise を reject させる。
 - Overpass への同時接続数の上限は設けていない。範囲が異なる取得はそれぞれ独立に走る。
-- 429 や 504 は `fetchOverpassData` が throw する。経路探索は 500 を返し、リトライや待機はしない。
+- 429 や 504 は `osmFetcher` が throw する。経路探索は 500 を返し、リトライや待機はしない。
 - レートリミット (同時接続数の制限・429 の待機・リトライ) は未実装 (Issue #116)。
 - 端点先読みは 400ms デバウンスと検索開始時の cancel で、連続した取得を抑える。
 

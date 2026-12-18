@@ -17,7 +17,7 @@ function packGridIndex(latIndex: number, lngIndex: number) {
 
 
 
-export function mergeOSMData(data: App.OSMData, ...otherDatas: App.OSMData[]) {
+export function mergeOSMData(data: App.OSMData, otherDatas: App.OSMData[]): App.OSMData {
     const dataWays = new Set(
         data.elements
             .filter(e => e.type === "way")
@@ -40,6 +40,7 @@ export function mergeOSMData(data: App.OSMData, ...otherDatas: App.OSMData[]) {
             }
         }
     }
+    return data;
 }
 
 /**
@@ -112,11 +113,11 @@ export function trimOSMData(data: App.OSMData, boundary: Boundary): App.OSMData 
 }
 
 /**
- * スナップされた OSMData をグリッド事に分割する
- * @param data deltaLat/Lng 境界にスナップされた OSMData
- * @returns lat/lng でグリッド分けされた OSMData, キーは `lat,lon` の形式をとる
+ * 取得結果を要求したセルごとに分け、キャッシュ保存用の組へ変換する。
+ * データが無いセルも空の OSMData として残す。ここで消すと空領域が毎回取得される。
  */
-export function SplitOSMData(data: App.OSMData) {
+export function splitOSMData(queries: Boundary[], fetched: App.OSMData[]): [Boundary, App.OSMData][] {
+    const data = mergeOSMData({ elements: [] }, fetched);
     const chunks: App.OSMData[] = [];
     const chunkNames: string[] = [];
     // キーは数値で持つ。文字列キーだとノード 1 個につきテンプレート文字列を
@@ -238,7 +239,11 @@ export function SplitOSMData(data: App.OSMData) {
         }
     }
 
-    return Object.fromEntries(chunks.map((chunk, i) => [chunkNames[i], chunk]))
+    const chunksByName = Object.fromEntries(chunks.map((chunk, i) => [chunkNames[i], chunk]));
+    return queries.map((query) => {
+        const chunk = chunksByName[`${query.minLat},${query.minLng}`] ?? { elements: [] };
+        return [query, chunk];
+    });
 }
 
 /**

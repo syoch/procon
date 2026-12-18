@@ -8,17 +8,20 @@ import { CrossConvert } from '$lib/cross_transform';
 import { transformOSMMapToOSMGraph } from '$lib/osm/graph';
 import { fold2DegreeEdges } from '$lib/fold2degree';
 
-import { requireOSMData } from '$lib/osm';
-import { overpassFetcher } from '$lib/osm/osm-fetcher';
+import { getOsmDataFetcher } from '$lib/osm';
 import { trimOSMDataByMode, trimOSMDataByWayHighway } from '$lib/osm/osm-data';
 import { distanceOf } from '$lib/utils/haversine';
 import { travelTimeSeconds } from './travel_speed';
-import { applyGsiWidths, GsiRoadIndex, measureSegmentsWidthCoverage, removeNarrowEdges } from '$lib/road_width';
-import { validateGsiRoadTile, type GsiRoadSegment } from '$lib/gsi/parse';
-import { GSI_FETCH_BUDGET_MS, GSI_TILE_ZOOM, MAX_GSI_TILES, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, type GsiTile } from '$lib/gsi';
+import { applyGsiWidthsToSegments, GsiRoadIndex, isPassableByWidth, measureSegmentsWidthCoverage } from '$lib/road_width';
+import type { GsiRoadSegment } from '$lib/gsi/parse';
+import { GSI_FETCH_BUDGET_MS, MAX_GSI_TILES, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, type GsiTile } from '$lib/gsi';
+import { getGsiFsCache, getGsiTableCache } from '$lib/gsi/cache';
 import { fetchGsiRoadTile } from '$lib/gsi/gsi-fetcher';
 import { meshesAlongPath, MAX_PLATEAU_MESHES, PLATEAU_FETCH_BUDGET_MS, requirePlateauObstacles, VIEW_HEIGHT_M, type PlateauObstacleMap } from '$lib/plateau';
 import { fetchPlateauMesh, isPlateauEnabled } from '$lib/plateau/plateau-fetcher';
+import { getPlateauFsCache, getPlateauTableCache } from '$lib/plateau/cache';
+import { cachedFetcher, type DataFetcher } from '$lib/utils/cache';
+import type { PlateauMeshData } from '$lib/plateau/parse';
 import { applyIntersectionVisibility, computeIntersectionVisibility, ObstacleIndex } from '$lib/intersection_view';
 import type { RequestContext } from '$lib/tracing/requestContext';
 import { getBoundaryBox } from '$lib/osm/path-boundary';
@@ -26,12 +29,7 @@ import type { PathFindResult } from '$lib/api/path-find';
 import { buildInformationGraph } from './infoGraph';
 import { formatPathScores, summarizePathScores, type IntersectionViewParts, type PathScoreSummary } from '$lib/path_scores';
 import { buildPathDetail, formatPathDetailLines, logPathDetail, type PathDetail } from '$lib/path_detail';
-import type { OSMCacheManager } from '$lib/osm/types';
-import { cachedFetcher, TableCache } from '$lib/utils/cache';
-import { validatePlateauMesh, type PlateauMeshData } from '$lib/plateau/parse';
-import { FSCacheManager } from '$lib/utils/cache/fsCacheManager';
 import { env } from "$env/dynamic/private";
-import { join } from 'path';
 
 /**
  * 始点・終点を道に吸着したときに許すずれの上限 [m]
@@ -39,30 +37,27 @@ import { join } from 'path';
  */
 export const MAX_SNAP_DISTANCE_M = 200;
 
+let gsiFetcher: DataFetcher<GsiTile, GsiRoadSegment[]> | undefined;
+let plateauFetcher: DataFetcher<string, PlateauMeshData> | undefined;
+
+/** GSI の取得 fetcher。キャッシュは解決済みのものを組み合わせる */
+function getGsiFetcher(): DataFetcher<GsiTile, GsiRoadSegment[]> {
+    gsiFetcher ??= cachedFetcher([getGsiTableCache(), getGsiFsCache()], fetchGsiRoadTile);
+    return gsiFetcher;
+}
+
 /**
  * 経路の辺・ノードごとの詳細を、コンソールにも表で出すか (環境変数 PATH_DETAIL_LOG=1 のとき)
- * Tracing が有効なら、この設定によらず Tracing には残す (/debug/trace であとから見られる)
+ * Tracing が有効なら、この設定によらず Tracing には残す
  */
 function isPathDetailLogEnabled(): boolean {
     return env.PATH_DETAIL_LOG === "1";
 }
 
-/** OSM のキャッシュと同じディレクトリの下の plateau/ に保存する */
-function getPlateauCacheDir(): string {
-    const cacheDir = env.OSM_CACHE_DIR;
-    if (!cacheDir) {
-        throw new Error("OSM_CACHE_DIR 環境変数が設定されていません");
-    }
-    return join(cacheDir, "plateau");
-}
-
-/** OSM のキャッシュと同じディレクトリの下の gsi/ に保存する */
-function getGsiCacheDir(): string {
-    const cacheDir = env.OSM_CACHE_DIR;
-    if (!cacheDir) {
-        throw new Error("OSM_CACHE_DIR 環境変数が設定されていません");
-    }
-    return join(cacheDir, "gsi");
+/** PLATEAU の取得 fetcher。キャッシュは解決済みのものを組み合わせる */
+function getPlateauFetcher(): DataFetcher<string, PlateauMeshData> {
+    plateauFetcher ??= cachedFetcher([getPlateauTableCache(), getPlateauFsCache()], fetchPlateauMesh);
+    return plateauFetcher;
 }
 
 
@@ -162,7 +157,6 @@ export async function doPathFind(
     end: App.Coordinate,
     parameters: App.SearchParameters,
     wayHighway: string[],
-    cacheManager: OSMCacheManager,
     mode?: ModeId,
 ): Promise<PathFindResult> {
     if (!begin || !end) {
@@ -170,33 +164,23 @@ export async function doPathFind(
     }
 
     const bbox = getBoundaryBox(begin, end);
-    const rawOsmData = await requireOSMData(reqCtx, bbox, cacheManager, overpassFetcher);
+    const rawOsmData = await reqCtx.measureAsync("osmFetch", () => getOsmDataFetcher().fetch(bbox));
     const profile = mode ? MODE_PROFILES[mode] : undefined;
     // mode 指定時はモードのルールで、未指定時は従来どおり highway 種別だけで絞り込む
     const osmData = profile
         ? reqCtx.measure("trim", () => trimOSMDataByMode(rawOsmData, profile))
         : reqCtx.measure("trim", () => trimOSMDataByWayHighway(rawOsmData, wayHighway));
-    // 幅員で道を除去しないモードでは、地図グラフと交差点変換を 1 回だけ作ってパス間で共有する。
-    // 交差点変換は座標と次数にだけ依存し、幅員では変わらない。
-    // 幅員の補完は、タイルが増えるとより近い区間が見つかって幅が変わりうる。
-    // そのため共有する場合もパスごとに OSM の値へ戻してから補完し直す (searchWithWidths)。
-    // 大型トラックは removeNarrowEdges を交差点変換より先に掛ける必要があるため、ループの中で作り直す。
-    let osmGraph: App.OSMGraph | undefined;
-    let crossGraph: App.CrossConvertedGraph | undefined;
-    let baseViewScores: Map<App.EdgeId, number> | undefined;
-    if (profile?.minRoadWidth === undefined) {
-        const graph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
-        const converted = reqCtx.measure("crossConvert", () => CrossConvert(graph));
-        if (converted instanceof Error) {
-            throw converted;
-        }
-        osmGraph = graph;
-        crossGraph = converted;
-        // 見通しを掛ける前の視界スコア (曲がる角度だけで決まる値)。パスごとにここへ戻してから掛け直す
-        baseViewScores = new Map();
-        for (const edge of Object.values(converted.edges)) {
-            if (edge.type === "MapVCrossEdge") baseViewScores.set(edge.id, edge.view_score);
-        }
+    // グラフは 1 回だけ構築してパス間で共有する。
+    // 幅員の補完と視界の反映はパスごとに共有グラフの複製へ適用する (searchWithWidths)。
+    // 狭い道は削除せず、探索時に幅の下限で無視する (path_finder の minRoadWidth)。
+    const osmGraph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
+    const converted = reqCtx.measure("crossConvert", () => CrossConvert(osmGraph));
+    if (converted instanceof Error) {
+        throw converted;
+    }
+    const searchGraph = reqCtx.measure("fold2deg", () => fold2DegreeEdges(converted));
+    if (searchGraph instanceof Error) {
+        throw searchGraph;
     }
 
     // 国土地理院の幅員は、探索範囲全体ではなく経路の周りのタイルだけ使う (長い経路でタイル数の上限を超えないようにするため)。
@@ -204,56 +188,22 @@ export async function doPathFind(
     // 2. 見つかった経路の周りのタイルを足して、もう一度探索する (経路が変わったら、その周りのタイルも足して繰り返す)
     // 使うタイルは経路だけで決まり、キャッシュの有無には左右されない (取得に失敗したタイルを除く)
     // 制約: 探索は MAX_GSI_PASSES 回で打ち切るため、最後の探索で経路が変わった場合、その経路の一部は
-    // 幅員のタイルを取得していない区間を通る (幅不明の道は removeNarrowEdges で残るので、大型トラックでは狭い道を通りうる)。
+    // 幅員のタイルを取得していない区間を通る (幅不明の道は通行可能として残るので、大型トラックでは狭い道を通りうる)。
     // そのときは警告を出し、応答の widthCoverage (経路の区間のうち幅が分かる割合) が下がることで観測できる
     const startedAt = Date.now();
     const tiles = new Map<string, GsiTile>();
     const addTiles = (list: GsiTile[]) => list.forEach((tile) => tiles.set(tileKey(tile), tile));
-    addTiles(reqCtx.measure("tilesAlong", () => tilesAlongPath([begin])));
-    addTiles(reqCtx.measure("tilesAlong", () => tilesAlongPath([end])));
+    reqCtx.measure("tilesAlong", () => addTiles(tilesAlongPath([begin])));
+    reqCtx.measure("tilesAlong", () => addTiles(tilesAlongPath([end])));
     const deadline = Date.now() + GSI_FETCH_BUDGET_MS;
     // PLATEAU の建物 (交差点の見通し) も同じように、経路が通る 3 次メッシュだけを取得する
     const plateauEnabled = isPlateauEnabled();
-    const meshes = new Set<string>(plateauEnabled ? [...meshesAlongPath([begin]), ...meshesAlongPath([end])] : []);
+    const meshes = new Set<string>(plateauEnabled
+        ? reqCtx.measure("meshesAlong", () => [...meshesAlongPath([begin]), ...meshesAlongPath([end])])
+        : []);
     const plateauDeadline = Date.now() + PLATEAU_FETCH_BUDGET_MS;
-    const plateauFetcher = cachedFetcher([
-        /**
-        * メモリに持つメッシュ数の上限 (仮の値)。
-        * 探索 1 回の最大メッシュ数 (MAX_PLATEAU_MESHES) の 2 倍とした
-        */
-        new TableCache<string, PlateauMeshData>(256),
-
-        new FSCacheManager(
-            getPlateauCacheDir,
-            (mesh: string) => `${mesh}.json`,
-            fname => fname.endsWith(".json") ? fname.slice(0, -5) : null,
-            validatePlateauMesh
-        )
-    ], fetchPlateauMesh);
-
-    const gsiFetcher = cachedFetcher([
-        /**
-        * メモリに持つタイル数の上限 (仮の値)。超えたら最も長く使われていないタイルから捨てる (ファイルのキャッシュは残る)
-        * 探索 1 回の最大タイル数 (MAX_GSI_TILES) の 2 倍とした
-        */
-        new TableCache<GsiTile, GsiRoadSegment[]>(2048),
-
-        new FSCacheManager<GsiTile, GsiRoadSegment[]>(
-            getGsiCacheDir,
-            (tile) => `${GSI_TILE_ZOOM}-${tile.x}-${tile.y}.json`,
-            fname => fname.endsWith(".json") ? (() => {
-                const parts = fname.slice(0, -5).split("-");
-                if (parts.length !== 3) return null;
-                const [zoomStr, xStr, yStr] = parts;
-                const zoom = parseInt(zoomStr);
-                const x = parseInt(xStr);
-                const y = parseInt(yStr);
-                if (isNaN(zoom) || isNaN(x) || isNaN(y)) return null;
-                return { zoom, x, y };
-            })() : null,
-            validateGsiRoadTile
-        )
-    ], fetchGsiRoadTile);
+    const plateauFetcher = getPlateauFetcher();
+    const gsiFetcher = getGsiFetcher();
 
     let result: PathFindResult;
     let scores: PathScoreSummary | undefined;
@@ -275,14 +225,13 @@ export async function doPathFind(
                 )
                 : Promise.resolve(null),
         ]);
-        ({ result, scores, detail } = searchWithWidths(reqCtx, { begin, end, parameters, profile, osmGraph, crossGraph, baseViewScores, osmData, rawOsmData, bbox }, gsiSegments, obstacles));
+        ({ result, scores, detail } = searchWithWidths(reqCtx, { begin, end, parameters, profile, searchGraph, viewOsmGraph: osmGraph, rawOsmData, bbox }, gsiSegments, obstacles));
         if (!result.found) break;
 
         const coords = result.coords;
-        const newTiles = reqCtx
-            .measure("tilesAlong", () => tilesAlongPath(coords))
-            .filter((tile) => !tiles.has(tileKey(tile)));
-        const newMeshes = plateauEnabled ? meshesAlongPath(coords).filter((mesh) => !meshes.has(mesh)) : [];
+        const newTiles = reqCtx.measure("tilesAlong", () =>
+            tilesAlongPath(coords).filter((tile) => !tiles.has(tileKey(tile))));
+        const newMeshes = plateauEnabled ? reqCtx.measure("meshesAlong", () => meshesAlongPath(coords).filter((mesh) => !meshes.has(mesh))) : [];
         const meshesFit = meshes.size + newMeshes.length <= MAX_PLATEAU_MESHES;
         if (newMeshes.length > 0 && !meshesFit) {
             console.warn(`PLATEAU のメッシュが上限 ${MAX_PLATEAU_MESHES} 枚を超えるため、経路の一部は建物なしで探索します`);
@@ -299,8 +248,8 @@ export async function doPathFind(
             console.warn(`国土地理院タイルが上限 ${MAX_GSI_TILES} 枚を超えるため、経路の一部は幅員なしで探索します`);
             break;
         }
-        addTiles(newTiles);
-        addableMeshes.forEach((mesh) => meshes.add(mesh));
+        reqCtx.measure("tilesAlong", () => addTiles(newTiles));
+        reqCtx.measure("meshesAlong", () => addableMeshes.forEach((mesh) => meshes.add(mesh)));
     }
 
     if (result.found) {
@@ -332,8 +281,8 @@ export async function doPathFind(
  * - 3 回目はその「ずれ」の分を補う。3 回目でも足りない場合は警告を出す (経路のほとんどは幅員つきで探索済み)
  * 回数を減らす・増やすときの目安:
  * - 1 回ごとにグラフ構築と経路探索をやり直すので、探索の時間はおおむね回数に比例する (ログの ms で確認できる)
- * - 使うタイルは全部の回を通して MAX_GSI_TILES (1024 枚) まで。メモリのキャッシュ (gsi/fs-cache-manager.ts の
- *   MAX_MEMORY_TILES = 2048 枚) はその 2 倍なので、回数を増やしても 1 回の検索で触れるタイルはメモリに収まる
+ * - 使うタイルは全部の回を通して MAX_GSI_TILES (1024 枚) まで。メモリのキャッシュ (TableCache の 2048 枚) は
+ *   その 2 倍なので、回数を増やしても 1 回の検索で触れるタイルはメモリに収まる
  */
 export const MAX_GSI_PASSES = 3;
 
@@ -343,21 +292,13 @@ type SearchContext = {
     parameters: App.SearchParameters;
     profile: ModeProfile | undefined;
     /**
-     * モードで絞り込んだ地図データから作ったグラフ。
-     * 幅員で道を除去するモード (大型トラック) はループの中で作り直すため undefined になる。
-     * 幅員の補完をやり直すときの OSM の値の出どころでもある (パス間で共有しても壊さない)。
+     * 構築済みの探索用グラフ。パス間で共有し、毎パス複製してから変更するため壊れない。
      */
-    osmGraph: App.OSMGraph | undefined;
+    searchGraph: App.SearchGraph;
     /**
-     * 交差点変換済みのグラフ。
-     * 幅員で道を除去するモード (大型トラック) はループの中で作るため undefined になる。
-     * それ以外のモードは 1 回だけ作ってパス間で共有する。
+     * 交差点の見通しを計算するための変換前のグラフ (視線の脚の生成にだけ使う)
      */
-    crossGraph: App.CrossConvertedGraph | undefined;
-    /** crossGraph の交差点の中の辺の、見通しを掛ける前の視界スコア (crossGraph を共有するときだけ) */
-    baseViewScores: Map<App.EdgeId, number> | undefined;
-    /** モードで絞り込んだ地図データ (大型トラックのグラフをループの中で作り直すのに使う) */
-    osmData: App.OSMData;
+    viewOsmGraph: App.OSMGraph;
     /** 絞り込む前の地図データ (急カーブの交差点の判定に使う) */
     rawOsmData: App.OSMData;
     bbox: ReturnType<typeof getBoundaryBox>;
@@ -365,79 +306,59 @@ type SearchContext = {
 
 /**
  * 国土地理院の幅員を補い、PLATEAU の建物で交差点の視界スコアを補った地図で 1 回探索する
- * (幅員の補完・狭い道の除去でグラフを書き換えるため、毎回 osmData からグラフを作り直す)
+ * (共有グラフを直接書き換えると次のパスへ状態が残るため、パスごとに複製してから変更する)
  *
  * @param obstacles 指定の高さで切り出した建物 (null なら交差点の見通しを使わない)
  */
 function searchWithWidths(
     reqCtx: RequestContext,
-    { begin, end, parameters, profile, crossGraph: sharedCrossGraph, baseViewScores, osmGraph, osmData, rawOsmData, bbox }: SearchContext,
+    { begin, end, parameters, profile, searchGraph, viewOsmGraph, rawOsmData, bbox }: SearchContext,
     gsiSegments: GsiRoadSegment[],
     obstacles: PlateauObstacleMap | null = null,
 ): { result: PathFindResult; scores?: PathScoreSummary; detail?: PathDetail } {
-    let crossGraph: App.CrossConvertedGraph;
-    let viewOsmGraph: App.OSMGraph;
-    if (sharedCrossGraph && osmGraph) {
-        // 前のパスで補完した幅員を OSM の値に戻す (幅員で道は除去しないので、トポロジは変わらない)
-        for (const edge of Object.values(sharedCrossGraph.edges)) {
-            if (edge.type === "MapVCrossEdge") {
-                // 前のパスで掛けた見通しを外す (掛け直すのは下の applyIntersectionVisibility)
-                edge.view_score = baseViewScores?.get(edge.id) ?? edge.view_score;
-                continue;
-            }
-            edge.width = osmGraph.edges[edge.id]?.width ?? null;
-        }
-        // 現在のタイル集合で幅員を補完し直す (単調に埋めるのではなく、毎回この時点の最良の対応を採る)
-        reqCtx.measure("gsiWidths", () => applyGsiWidths(sharedCrossGraph, new GsiRoadIndex(gsiSegments)));
-        crossGraph = sharedCrossGraph;
-        viewOsmGraph = osmGraph;
-    } else {
-        // 大型トラックは幅員で道を除去するので、幅員を入れてから交差点変換する (毎パス作り直す)
-        const graph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
-        // 国土地理院の幅員区分で、幅が分からない車道の幅を補う (取得できなかったタイルは幅なしのまま続行する)
-        reqCtx.measure("gsiWidths", () => applyGsiWidths(graph, new GsiRoadIndex(gsiSegments)));
-        // 大型トラックなど、幅の下限があるモードでは狭すぎる道を取り除く (幅が分からない道は残す)
-        const minRoadWidth = profile?.minRoadWidth;
-        if (minRoadWidth) {
-            reqCtx.measure("narrowEdges", () => removeNarrowEdges(graph, minRoadWidth));
-        }
-        const converted = reqCtx.measure("crossConvert", () => CrossConvert(graph));
-        if (converted instanceof Error) {
-            throw converted;
-        }
-        crossGraph = converted;
-        viewOsmGraph = graph;
-    }
+    // 共有グラフの複製にだけ属性を適用するため、前のパスの幅員や視界スコアは残らない
+    const mapData: App.SearchGraph = reqCtx.measure("clone", () => structuredClone(searchGraph));
 
-    // 交差点の中の辺の曲がり方と PLATEAU の見通し度を控えておく (経路のスコアの集計用)
-    const intersectionParts = new Map<App.EdgeId, IntersectionViewParts>();
-    for (const edge of Object.values(crossGraph.edges)) {
-        if (edge.type === "MapVCrossEdge") {
-            intersectionParts.set(edge.id, { turn: edge.turn ?? "straight", turnAngle: edge.turn_angle ?? 0, plateau: null });
+    // 現在のタイル集合で幅員を補完する (単調に埋めるのではなく、毎回この時点の最良の対応を採る)
+    reqCtx.measure("gsiWidths", () => applyGsiWidthsToSegments(mapData, new GsiRoadIndex(gsiSegments)));
+
+    // 交差点の中の辺の曲がり方と見通し度を控えておく (経路のスコアの集計用)
+    const intersectionParts = reqCtx.measure("intersectionParts", () => {
+        const parts = new Map<App.EdgeId, IntersectionViewParts>();
+        for (const edge of Object.values(mapData.edges)) {
+            if (edge.type === "MapVCrossEdge") {
+                parts.set(edge.id, { turn: edge.turn ?? "straight", turnAngle: edge.turn_angle ?? 0, plateau: null });
+            }
         }
-    }
+        return parts;
+    });
 
     // 交差点の見通しを視界スコアに掛ける (建物の有無が分からない交差点はそのまま)
     if (obstacles && obstacles.coveredMeshes.size > 0) {
         const visibility = reqCtx.measure("intersectionView", () => computeIntersectionVisibility(viewOsmGraph, new ObstacleIndex(obstacles)));
         // applyIntersectionVisibility と同じく、進入方向 (begin) の見通し度
         for (const [id, parts] of intersectionParts) {
-            parts.plateau = visibility.get(crossGraph.edges[id].begin) ?? null;
+            parts.plateau = visibility.get(mapData.edges[id].begin) ?? null;
         }
-        const applied = reqCtx.measure("applyView", () => applyIntersectionVisibility(crossGraph, visibility));
+        const applied = reqCtx.measure("applyView", () => applyIntersectionVisibility(mapData, visibility));
         reqCtx.log(`plateau-view height=${obstacles.heightM} obstacles=${obstacles.obstacles.length} meshes=${obstacles.coveredMeshes.size} approaches=${visibility.size} crossEdges=${applied}`);
     }
-    const mapData = reqCtx.measure("fold2deg", () => fold2DegreeEdges(crossGraph));
-    if (mapData instanceof Error) {
-        throw mapData;
-    }
+
     if (Object.keys(mapData.edges).length === 0) {
         throw new Error("地図データを読み込み中です。少し待って再度お試しください");
     }
 
     // 孤立した小さな道路網 (敷地内の道など) に吸着すると経路が見つからないため、
-    // 最大連結成分のエッジだけを吸着の候補にする
-    const mainEdges = reqCtx.measure("component", () => largestComponentEdges(mapData));
+    // 最大連結成分のエッジだけを吸着の候補にする。
+    // 幅の下限より狭い辺は探索で使わないため、連結成分の計算からも除く。
+    const mainEdges = reqCtx.measure("component", () => {
+        const minRoadWidth = profile?.minRoadWidth;
+        const passableEdges = Object.fromEntries(
+            Object.entries(mapData.edges).filter(([, edge]) =>
+                !("segments" in edge) || isPassableByWidth(edge.segments, edge.direction, minRoadWidth)),
+        );
+        return largestComponentEdges({ nodes: mapData.nodes, edges: passableEdges });
+    });
     const { beginNodeId, endNodeId } = reqCtx.measure("split", () => ({
         beginNodeId: transientSplit(mapData, begin, mainEdges),
         endNodeId: transientSplit(mapData, end, mainEdges),
@@ -472,6 +393,7 @@ function searchWithWidths(
         highwayCostFactor: profile?.highwayCostFactor,
         scoring: profile?.scoring,
         speed: profile?.speed,
+        minRoadWidth: profile?.minRoadWidth,
         turnPenaltySeconds: profile?.turnPenaltySeconds,
     };
     const pathEdges = reqCtx.measure("pathFind", () => pathFind(mapData, parameters, [beginNodeId], [endNodeId], searchOptions));
@@ -484,38 +406,48 @@ function searchWithWidths(
             },
         };
     }
-    const pathCoords = pathToCoordinates(mapData, pathEdges, beginNodeId);
-    const pathNodes = pathToNodeIds(mapData, pathEdges, beginNodeId);
-    const infoGraph = buildInformationGraph(mapData, pathEdges, beginNodeId);
+    const pathCoords = reqCtx.measure("pathCoords", () => pathToCoordinates(mapData, pathEdges, beginNodeId));
+    const pathNodes = reqCtx.measure("pathNodes", () => pathToNodeIds(mapData, pathEdges, beginNodeId));
+    const infoGraph = reqCtx.measure("infoGraph", () => buildInformationGraph(mapData, pathEdges, beginNodeId));
 
     // 急カーブの検出 (mode 未指定時は車と同じ基準 (道の基準値のみ) で検出する)
     // 交差点は絞り込む前のデータで判定する (モードで外れた道との交差点も区切るため)
     const sharpTurnMinRadius = profile ? profile.sharpTurnMinRadius : 0;
+    const junctions = sharpTurnMinRadius === undefined
+        ? new Set<string>()
+        : reqCtx.measure("roadJunctions", () => collectRoadJunctions(rawOsmData));
     const sharpTurns = sharpTurnMinRadius === undefined
         ? []
-        : detectSharpTurnsOnPath(mapData, pathEdges, beginNodeId, {
+        : reqCtx.measure("sharpTurns", () => detectSharpTurnsOnPath(mapData, pathEdges, beginNodeId, {
             minRadius: sharpTurnMinRadius,
-            junctions: collectRoadJunctions(rawOsmData),
+            junctions,
             bounds: bbox,
-        });
+        }));
 
     // 幅員の網羅率は経路の区間について求める (タイルは経路の周りだけ取得するため、地図全体では意味のある値にならない)
-    const pathSegments = pathEdges.flatMap((id) => {
-        const edge = mapData.edges[id];
-        return edge && "segments" in edge ? edge.segments : [];
+    const { widthCoverage, totalTime } = reqCtx.measure("pathStats", () => {
+        const segments = pathEdges.flatMap((id) => {
+            const edge = mapData.edges[id];
+            return edge && "segments" in edge ? edge.segments : [];
+        });
+        return {
+            widthCoverage: measureSegmentsWidthCoverage(segments),
+            totalTime: profile
+                ? travelTimeSeconds(profile.speed, segments.map((s) => ({ ...s, distance: distanceOf(s.begin_coordinate, s.end_coordinate) })))
+                : null,
+        };
     });
+    const totalDistance = reqCtx.measure("distance", () => calcTotalDistance(pathCoords));
 
     const result: PathFindResult = {
         found: true,
         coords: pathCoords,
-        totalDistance: calcTotalDistance(pathCoords),
+        totalDistance,
         totalIntersections: countPassedIntersections(mapData, pathNodes),
         sharpTurns,
         snapDistance,
-        widthCoverage: measureSegmentsWidthCoverage(pathSegments),
-        totalTime: profile
-            ? travelTimeSeconds(profile.speed, pathSegments.map((s) => ({ ...s, distance: distanceOf(s.begin_coordinate, s.end_coordinate) })))
-            : null,
+        widthCoverage,
+        totalTime,
         infoGraph,
     };
     // 辺・ノードごとの詳細は行数が多いので、Tracing が有効なとき (requestId がある) か PATH_DETAIL_LOG=1 のときだけ作る

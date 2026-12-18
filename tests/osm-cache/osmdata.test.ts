@@ -34,8 +34,8 @@ const TRIM_BOUND: Boundary = {
 
 test("mergeOSMData generated non duplicate elements", () => {
   const merged: App.OSMData = { elements: [] };
-  mergeOSMData(merged, DATA1);
-  mergeOSMData(merged, DATA2);
+  mergeOSMData(merged, [DATA1]);
+  mergeOSMData(merged, [DATA2]);
 
   const wayIds = new Set<number>();
   const nodeIds = new Set<number>();
@@ -52,8 +52,8 @@ test("mergeOSMData generated non duplicate elements", () => {
 
 test("mergeOSMData merged all elements", () => {
   const merged: App.OSMData = { elements: [] };
-  mergeOSMData(merged, DATA1);
-  mergeOSMData(merged, DATA2);
+  mergeOSMData(merged, [DATA1]);
+  mergeOSMData(merged, [DATA2]);
 
   const wayIds = new Set<number>();
   const nodeIds = new Set<number>();
@@ -76,8 +76,8 @@ test("mergeOSMData merged all elements", () => {
 
 test("trimOSMData does not include way such as every nodes are out of bounds", () => {
   const merged: App.OSMData = { elements: [] };
-  mergeOSMData(merged, DATA1);
-  mergeOSMData(merged, DATA2);
+  mergeOSMData(merged, [DATA1]);
+  mergeOSMData(merged, [DATA2]);
 
   const trimmed = trimOSMData(merged, TRIM_BOUND);
 

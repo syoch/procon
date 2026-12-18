@@ -313,12 +313,12 @@ manifest（`meta.json`）は置かない。
 
 セルファイル名が領域を表し、規模もセルから数えられるので manifest は不要だと判断した。
 
-### 取得は requireOSMData に任せる
+### 取得は本番と同じ fetcher に任せる
 
 セルへの分割・問い合わせ・保存はすべて本番と同じ経路にする。
-`scripts/fetch-fixture.ts` は `requireOSMData` を 1 回呼ぶだけにした。
+`scripts/fetch-fixture.ts` は `getOsmDataFetcher().fetch(bbox)` を 1 回呼ぶだけにした。
 
-`requireOSMData` は取得済みセルを `read` で飛ばし、
+取得 fetcher はキャッシュ済みセルを `read` で飛ばし、
 残りを `simplifyBoundaries` で 1 クエリにまとめる。
 したがって 1 回の実行で投げるクエリは 1 本だけで、レート制限に掛かる回数を増やさない。
 

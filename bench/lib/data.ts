@@ -9,7 +9,7 @@ import { clone } from "./harness";
  * フィクスチャは本番の OSM キャッシュと同じディレクトリを直接読む。
  *
  * `scripts/fetch-fixture.ts` が `OSM_CACHE_DIR` に書き込むので、セルファイル名も
- * `fs-cache-manager` の `{minLat}-{minLng}-{maxLat}-{maxLng}.json` と同じ形式になる。
+ * `osm/cache.ts` の `{minLat}-{minLng}-{maxLat}-{maxLng}.json` と同じ形式になる。
  * `cache-read` シナリオはこのセルを実際に `read` する。
  */
 function cacheDir(): string {
@@ -22,7 +22,7 @@ function cacheDir(): string {
   return dir;
 }
 
-/** `fs-cache-manager` のセルファイル名。一時ファイルは対象にする */
+/** `osm/cache.ts` のセルファイル名。一時ファイルは対象にする */
 const CELL_FILE_PATTERN = /^(-?\d+(?:\.\d+)?-){3}-?\d+(?:\.\d+)?\.json$/;
 
 /** フィクスチャの規模。セルファイルから求める */
@@ -95,7 +95,7 @@ export function readFixtureStats(): FixtureStats {
 export function loadFixture(): App.OSMData {
   const merged: App.OSMData = { elements: [] };
   for (const file of listFixtureCells()) {
-    mergeOSMData(merged, readFixtureCell(file));
+    mergeOSMData(merged, [readFixtureCell(file)]);
   }
   return merged;
 }

@@ -9,7 +9,7 @@ import { measureSegmentsWidthCoverage } from "../../src/lib/road_width";
 import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import type { ModeId } from "../../src/lib/mode_rules";
 import {
-  SplitOSMData,
+  splitOSMData,
   mergeOSMData,
   trimOSMData,
   trimOSMDataByMode,
@@ -22,8 +22,9 @@ import type { Scenario } from "./types";
 /**
  * 1 回の経路探索にかかる CPU を段ごとに測る。
  *
- * 本番の `RequestContext` は `requireOSMData` しか計測していないため、グラフ構築・
- * 経路探索・急カーブ判定は現状どのログにも現れない。このシナリオはその穴を埋める。
+ * 本番の `RequestContext` は `getOsmDataFetcher` の取得しか計測していない。
+ * グラフ構築・経路探索・急カーブ判定は現状どのログにも現れない。
+ * このシナリオはその穴を埋める。
  *
  * GSI の幅員データ（`requireGsiRoadSegmentsForTiles`）はネットワーク依存なので含めない。
  * 本番では `MAX_GSI_PASSES` 回グラフを作り直すので、グラフ構築と探索の段は
@@ -62,15 +63,12 @@ export function pipelineScenario(mode: ModeId): Scenario {
         const simplified = simplifyBoundaries(divided);
         recorder.mark("simplifyBoundaries");
 
-        const split = SplitOSMData(data);
-        recorder.mark("SplitOSMData");
+        const split = splitOSMData(divided, [data]);
+        recorder.mark("splitOSMData");
 
-        // requireOSMData の read 側と同じ構造: セルごとのデータを結合してから境界で trim する
+        // getOsmDataFetcher の read 側と同じ構造: セルごとのデータを結合してから境界で trim する
         const merged: App.OSMData = { elements: [] };
-        mergeOSMData(
-          merged,
-          ...Object.values(split).map((chunk) => chunk),
-        );
+        mergeOSMData(merged, split.map(([, chunk]) => chunk));
         recorder.mark("mergeOSMData");
 
         trimOSMData(merged, boundary);
@@ -130,7 +128,7 @@ export function pipelineScenario(mode: ModeId): Scenario {
             mode,
             cellCount,
             simplifiedRegionCount: simplified.length,
-            splitChunkCount: Object.keys(split).length,
+            splitChunkCount: split.length,
             fixtureNodes: fixture.elements.filter((e) => e.type === "node").length,
             fixtureWays: fixture.elements.filter((e) => e.type === "way").length,
             searchGraphNodes: Object.keys(searchGraph.nodes).length,

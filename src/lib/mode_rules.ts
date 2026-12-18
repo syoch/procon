@@ -63,7 +63,7 @@ export type ModeProfile = {
   /** 車両の寸法 (徒歩・自転車は判定しないので undefined) */
   vehicle?: VehicleSize;
   /**
-   * 通れる道の幅の下限 (幅が分かっている道だけに適用する。road_width.ts の removeNarrowEdges)
+   * 通れる道の幅の下限 (幅が既知の区間の最小値だけに適用する。探索時に判定する)
    * undefined のモードは幅で制限しない
    */
   minRoadWidth?: RoadWidthLimit;

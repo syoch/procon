@@ -2,27 +2,24 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { requireOSMData } from "../../src/lib/osm/index";
-import { getCacheManager } from "../../src/lib/osm/fs-cache-manager";
-import { RequestContext } from "../../src/lib/tracing/requestContext";
-import { divideBoundary } from "../../src/lib/osm/boundary";
+import { createOsmDataFetcher } from "../../src/lib/osm/index";
+import { getOsmFsCache } from "../../src/lib/osm/cache";
+import { divideBoundary, type Boundary } from "../../src/lib/osm/boundary";
 import { fixtureBoundary, listFixtureCells, readFixtureCell } from "../lib/data";
 import { StageRecorder } from "../lib/harness";
 import type { Scenario, ScenarioResult } from "./types";
 
 /**
- * ファイルキャッシュが全てヒットした状態での `requireOSMData` を測る。
+ * ファイルキャッシュが全てヒットした状態での OSM 取得を測る。
  *
  * これは本番の「キャッシュ読取」側で、1 検索あたりにファイル I/O がここに出る。
- * `RequestContext` が本番で出力しているログ（cache / merge / trim）の内訳も
- * 同時に採取するので、計測値とログを見比べる神器になる。
  *
- * `getCacheManager` は `read` のときに `OSM_CACHE_DIR` を読む。
+ * `getOsmFsCache` は最初の呼び出しで `OSM_CACHE_DIR` を読む。
  * このシナリオではプロセス環境を差し替えてから `read` する。
  */
 export const cacheReadScenario: Scenario = {
   name: "cache-read",
-  description: "ファイルキャッシュが全ヒットした状態での requireOSMData（キャッシュ読取側）",
+  description: "ファイルキャッシュが全ヒットした状態での OSM 取得（キャッシュ読取側）",
   async run({ iterations, warmup }): Promise<ScenarioResult> {
     const boundary = fixtureBoundary();
     const cellCount = divideBoundary(boundary).length;
@@ -36,40 +33,24 @@ export const cacheReadScenario: Scenario = {
     }
     const previousCacheDir = process.env.OSM_CACHE_DIR;
     process.env.OSM_CACHE_DIR = cacheDir;
-    const cacheManager = getCacheManager();
+    const cacheManager = getOsmFsCache();
 
-    const notExpectedToFetch = async (): Promise<App.OSMData> => {
+    const notExpectedToFetch = async (boundaries: Boundary[]): Promise<App.OSMData> => {
+      if (boundaries.length === 0) return { elements: [] };
       throw new Error("キャッシュが効いていない: Overpass 取得に到達した");
     };
 
-    // RequestContext の計測名は実行時に文字列で届くので、そのまま測定項目の名にする
-    const contextSamples = new Map<string, number[]>();
+    const fetcher = createOsmDataFetcher({
+      selfEndpoint: null,
+      externalEndpoint: "https://bench.invalid/api",
+      caches: [cacheManager],
+      createFetcher: () => ({ fetch: notExpectedToFetch }),
+    });
     let elementCount = 0;
 
     const recorder = new StageRecorder({ warmup, iterations });
-    const runOnce = async () => {
-      const ctx = new RequestContext(new Date(), "POST", "http://localhost/bench");
-      const data = await requireOSMData(ctx, boundary, cacheManager, notExpectedToFetch);
-      // endMeasurement は measuredEntries を空にするので、先に読む
-      for (const entry of ctx.measuredEntries) {
-        const stage = `RequestContext.${entry.name}`;
-        const samples = contextSamples.get(stage);
-        if (samples === undefined) contextSamples.set(stage, [entry.endTime - entry.startTime]);
-        else samples.push(entry.endTime - entry.startTime);
-      }
-      // console への出力は 1 回 10ms 程度かかるので、計測中には出さない
-      const originalLog = console.log;
-      console.log = () => {};
-      try {
-        ctx.endMeasurement();
-      } finally {
-        console.log = originalLog;
-      }
-      return data;
-    };
-
     await recorder.measure("requireOSMData", () => {}, async () => {
-      const data = await runOnce();
+      const data = await fetcher.fetch(boundary);
       elementCount = data.elements.length;
     });
 
@@ -77,16 +58,11 @@ export const cacheReadScenario: Scenario = {
     else process.env.OSM_CACHE_DIR = previousCacheDir;
     rmSync(cacheDir, { recursive: true, force: true });
 
-    for (const [stage, samples] of contextSamples) {
-      // 暖機ぶんは result() が落とすので、生の列をそのまま積む
-      recorder.record(stage, samples);
-    }
-
     const stages = recorder.result();
     return {
       scenario: "cache-read",
       stages,
-      // 内訳は requireOSMData に含まれるので、足し合わせない
+      // 段名は既存のベンチ結果との互換のため requireOSMData のまま
       total: stages.requireOSMData.median,
       info: { cellCount, elementCount, mode: "cache-hit" },
     };

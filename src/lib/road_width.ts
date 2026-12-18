@@ -159,6 +159,31 @@ export function applyGsiWidths(graph: WidthApplicableGraph, index: GsiRoadIndex)
   return applied;
 }
 
+/**
+ * 探索用グラフ (fold 後のグラフ) の区間へ幅員を補う (graph を直接書き換える)。
+ * 辺単位ではなく区間単位で対応付けるため、長い辺でも各区間の位置で照合できる。
+ *
+ * @returns 幅を補った区間の数
+ */
+export function applyGsiWidthsToSegments(graph: App.SearchGraph, index: GsiRoadIndex): number {
+  let applied = 0;
+  for (const edge of Object.values(graph.edges)) {
+    if (!("segments" in edge)) continue;
+    for (const segment of edge.segments) {
+      // OSM の width タグがある区間はそちらを優先する
+      if (isKnownWidth(segment.width)) continue;
+      if (!MATCH_HIGHWAYS.has(segment.highway)) continue;
+
+      const width = index.findWidth(segment.begin_coordinate, segment.end_coordinate);
+      if (width !== undefined) {
+        segment.width = width;
+        applied++;
+      }
+    }
+  }
+  return applied;
+}
+
 /** 幅員の網羅率 (幅員を補う対象の道のうち、幅が分かっている区間の割合) */
 export type WidthCoverage = {
   /** 幅が分かっている区間の数 */
@@ -172,7 +197,7 @@ export type WidthCoverage = {
 /**
  * 幅員の網羅率を求める (applyGsiWidths の後に呼ぶ)
  *
- * 幅が分からない道は removeNarrowEdges で取り除かないため、国土地理院のタイルが取れなかった範囲
+ * 幅が分からない道は通行可能として残るため、国土地理院のタイルが取れなかった範囲
  * (タイル数・時間の上限を超えた、取得に失敗した) では幅の制限が効かず、大型トラックの判定がゆるくなる。
  * 同じ検索でもキャッシュの有無で結果が変わりうるので、この値を応答やログに出して観測できるようにする
  */
@@ -202,6 +227,33 @@ export type RoadWidthLimit = {
   /** 一方通行の道 */
   oneWay: number;
 };
+
+/** 幅が既知の区間の幅員の最小値 [m] を求める。既知の区間が無ければ null を返す */
+export function minKnownWidth(segments: Iterable<{ width: number | null }>): number | null {
+  let min: number | null = null;
+  for (const segment of segments) {
+    if (isKnownWidth(segment.width)) {
+      min = min === null ? segment.width : Math.min(min, segment.width);
+    }
+  }
+  return min;
+}
+
+/**
+ * 幅の下限から見て辺を通行できるか判定する。
+ * 幅が既知の区間が 1 つでも下限未満なら通れないものとして扱う。幅が分かる区間が無ければ通れるものとして扱う。
+ */
+export function isPassableByWidth(
+  segments: Iterable<{ width: number | null }>,
+  direction: App.TravelDirection,
+  limit: RoadWidthLimit | undefined,
+): boolean {
+  if (!limit) return true;
+  const min = minKnownWidth(segments);
+  if (min === null) return true;
+  const required = direction === "both" ? limit.twoWay : limit.oneWay;
+  return min >= required;
+}
 
 /**
  * 幅が分かっていて、下限より狭い道をグラフから取り除く (graph を直接書き換える)

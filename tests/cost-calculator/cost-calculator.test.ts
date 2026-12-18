@@ -57,9 +57,28 @@ const viewScore = (points: [number, number][], highway: string) => {
   return edge.view_score;
 };
 
+/** 幅だけを変えた FoldedEdge を作る */
+function foldedWithWidths(widths: (number | null)[]): App.FoldedEdge {
+  const edge = foldedEdge(
+    polyline(Array(widths.length).fill(50), Array(Math.max(0, widths.length - 1)).fill(0)),
+    "residential",
+  );
+  edge.segments.forEach((segment, i) => { segment.width = widths[i]; });
+  return edge;
+}
+
 describe("視界スコア (道のカーブ)", () => {
   test("まっすぐな道は 1", () => {
     expect(viewScore(polyline([50, 50, 50, 50], [0, 0, 0]), "primary")).toBeCloseTo(1, 6);
+  });
+  test("既知の幅員の最小値を記録する", () => {
+    const cost = CalculateCost(foldedWithWidths([8, 2, null]));
+    if (cost instanceof Error) throw cost;
+    expect(cost.min_known_width).toBe(2);
+
+    const unknown = CalculateCost(foldedWithWidths([null, null]));
+    if (unknown instanceof Error) throw unknown;
+    expect(unknown.min_known_width).toBeNull();
   });
 
   test("頂点が細かく、わずかにぶれているだけの幹線道路を 0 にしない", () => {

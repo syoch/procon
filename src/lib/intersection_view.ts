@@ -189,7 +189,10 @@ export function computeIntersectionVisibility(graph: App.OSMGraph, index: Obstac
  *
  * @returns 視界スコアを書き換えた辺の数
  */
-export function applyIntersectionVisibility(graph: App.CrossConvertedGraph, visibility: ReadonlyMap<string, number>): number {
+export function applyIntersectionVisibility(
+  graph: { edges: Record<string, App.MapVCrossEdge | App.OSMEdge | App.FoldedEdge | App.ComputedEdge> },
+  visibility: ReadonlyMap<string, number>,
+): number {
   let applied = 0;
   for (const edge of Object.values(graph.edges)) {
     if (edge.type !== "MapVCrossEdge") continue;

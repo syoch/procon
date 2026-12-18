@@ -8,16 +8,15 @@ import { expect, test, vi } from "vitest";
  * 正しくは、何回探索しても「角度スコア × 見通し度」が 1 回分だけ掛かっているはず。
  */
 
-const { env, requireOSMData, requirePlateauObstacles, applyCalls } = vi.hoisted(() => ({
+const { env, osmFetch, requirePlateauObstacles, applyCalls } = vi.hoisted(() => ({
   env: { OSM_CACHE_DIR: "/tmp/procon-test-cache" } as Record<string, string | undefined>,
-  requireOSMData: vi.fn(),
+  osmFetch: vi.fn(),
   requirePlateauObstacles: vi.fn(),
   applyCalls: [] as { graph: unknown; viewScoreAfter: number | undefined }[],
 }));
 
 vi.mock("$env/dynamic/private", () => ({ env }));
-vi.mock("../../src/lib/osm", () => ({ requireOSMData }));
-vi.mock("../../src/lib/osm/osm-fetcher", () => ({ overpassFetcher: {} }));
+vi.mock("../../src/lib/osm", () => ({ getOsmDataFetcher: () => ({ fetch: osmFetch }) }));
 vi.mock("../../src/lib/gsi/gsi-fetcher", () => ({ fetchGsiRoadTile: {} }));
 vi.mock("../../src/lib/gsi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/gsi")>()),
@@ -37,7 +36,7 @@ vi.mock("../../src/lib/intersection_view", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/lib/intersection_view")>();
   return {
     ...actual,
-    applyIntersectionVisibility: (graph: App.CrossConvertedGraph, visibility: ReadonlyMap<string, number>) => {
+    applyIntersectionVisibility: (graph: App.SearchGraph, visibility: ReadonlyMap<string, number>) => {
       const applied = actual.applyIntersectionVisibility(graph, visibility);
       const edge = graph.edges[WEST_EAST_EDGE_ID];
       applyCalls.push({ graph, viewScoreAfter: edge?.type === "MapVCrossEdge" ? edge.view_score : undefined });
@@ -87,7 +86,7 @@ const osmData: App.OSMData = {
  */
 const building = [at(-4, 3), at(-1, 3), at(-1, 5), at(-4, 5), at(-4, 3)].flatMap((c) => [c.lng, c.lat]);
 
-requireOSMData.mockResolvedValue(osmData);
+osmFetch.mockResolvedValue(osmData);
 requirePlateauObstacles.mockImplementation(async (meshes: string[]) => ({
   heightM: 1.2,
   obstacles: [{ ring: building, height: 6 }],
@@ -105,13 +104,13 @@ test("探索をやり直しても、交差点の見通しは view_score に 1 �
   const ctx = new RequestContext(new Date(), "POST", "http://localhost/api/path-find");
   const parameters = { lambda: 1, mix_score_weight: 0.3, view_score_weight: 0.2, width_score_weight: 0.5 };
 
-  const result = await doPathFind(ctx, at(-80, 0), at(3480, 0), parameters, [], {} as never, "car");
+  const result = await doPathFind(ctx, at(-80, 0), at(3480, 0), parameters, [], "car");
   expect(result.found).toBe(true);
 
   // 経路の周りのタイルを足して、少なくとも 2 回探索している
   expect(applyCalls.length).toBeGreaterThanOrEqual(2);
-  // 車モードでは、すべての回で同じグラフ (共有された交差点変換グラフ) に掛けている
-  expect(new Set(applyCalls.map((c) => c.graph)).size).toBe(1);
+  // パスごとに共有グラフを複製するので、毎回別のグラフに掛かる
+  expect(new Set(applyCalls.map((c) => c.graph)).size).toBe(applyCalls.length);
 
   const scores = applyCalls.map((c) => c.viewScoreAfter);
   console.info("西→東の辺の view_score (applyIntersectionVisibility を呼んだ後):", scores);

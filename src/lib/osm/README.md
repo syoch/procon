@@ -1,26 +1,51 @@
 # OSM Cache
 
-OSM から取得した地図情報をキャッシュする仕組み
-取得経路は検索経路 (`requireOSMData`) と、失効したキャッシュを取り直す定期更新 (`refreshExpiredOSMCache`) の 2 経路がある
+OSM から取得した地図情報をキャッシュする仕組みです。
+取得経路は検索経路 (`getOsmDataFetcher`) と、失効したキャッシュを更新する `refreshExpiredOSMCache` の 2 経路です。
 
 ## 検索経路
 
-1. 取得対象範囲の Boundary を囲うように適当なグリッドで丸めグリッド上の要素ごとに分解する
-2. それらのグリッドのうち有効なキャッシュが存在しないようなグリッド (新規グリッド) を集める
-   - 壊れた JSON (パース不能・形が違う) は新規とみなして取り直す
-3. 新規グリッドを長方形領域である程度簡約化する
-4. 簡約化した領域情報を基に OSM 側からデータを取得する (新規地図情報)
-5. 新規地図情報をキャッシュに保存する
-6. 新規地図情報とキャッシュに存在していたグリッドをマージする
-7. 取得した OSMData の way について取得対象範囲外にあるものをトリムする (孤立ノードの削除を含む)
-8. トリムした OSMData を返す
+`createOsmDataFetcher` が fetcher を組み立てます。
+経路は次の順です。
 
-セルは `OSM_CACHE_DIR/{minLat}-{minLng}-{maxLat}-{maxLng}.json` というファイルに
-1 セル 1 ファイルで保存する。
+1. bbox を `divideBoundary` で 1/64° セルへ分けます
+2. セルを `isSelfHostedBoundary` で自前と外部へ振り分けます
+3. 自前担当のセルは `osmFetcher` で取得します
+4. 外部担当のセルはキャッシュを読み、未キャッシュ分だけを取得します
+5. 取得は `ongoingDedupedFetcher` でセル単位に共有します
+6. 取得結果をセルへ分割してキャッシュへ保存します
+7.  selfhost と外部の結果を `mergeOSMData` で結合します
+8. bbox で `trimOSMData` して返します
+
+壊れた JSON は新規とみなして取り直します。
+取得結果の無いセルも空の OSMData として保存します。
+
+セルは `OSM_CACHE_DIR/{minLat}-{minLng}-{maxLat}-{maxLng}.json` に 1 セル 1 ファイルで保存します。
+`cache.ts` はメモリとファイルのキャッシュマネージャを個別に作ります。
+2 層を並べるのは呼び出し側です。
+メモリキャッシュ (`TableCache`) はセルを文字列キーで保持します。
+
+## 層の構成
+
+| 層 | 関数 | 担当 |
+|---|---|---|
+| endpoint | `osmFetcher(endpoint, maxCellLimit)` | 0 セルを空で返す。上限を確認し、矩形をまとめ、60 秒でタイムアウトする |
+| 共有 | `ongoingDedupedFetcher` | 進行中の取得をセル単位で共有する |
+| キャッシュ | `cachedArrayFetcher` | メモリとファイルのキャッシュを読む。未ヒット分を保存する |
+| 振り分け | `switchFetcher` | カバレッジで自前と外部へ分ける |
+| 変換 | `mapFetcher` | bbox をセルへ分け、結果を bbox で trim する |
+
+自前の結果はキャッシュしません。
+自前が失敗しても外部へ再送しません。
+アプリと自前 Overpass は同じホストで動くためです。
+
+セルの振り分けは座標で決めます。
+空の応答では判定しません。
+振り分けの詳細と環境変数は [`infra/README.md`](../../../infra/README.md#環境変数) を参照してください。
 
 ## 取得時刻と TTL
 
-セルがいつ取得されたかは**ファイル mtime** で保持する。
+セルがいつ取得されたかは**ファイル mtime** で保持します。
 
 `OSM_CACHE_TTL_DAYS` の解釈:
 
@@ -31,111 +56,64 @@ OSM から取得した地図情報をキャッシュする仕組み
 | `30日` / `-0` / `1e301` などの解釈できない値 | 警告して 30 日に倒す |
 
 `0` と不正値を区別するのは、不正値を「失効しない」側に倒すと
-`OSM_CACHE_TTL_DAYS=30日` という打ち間違いで更新がログも残らず永久に止まるため。
-`1e301` は日数の値としては有限でもミリ秒に換算すると `Infinity` になるので、
-積のほうも検証している。
+`OSM_CACHE_TTL_DAYS=30日` という打ち間違いで更新がログも残らず永久に止まるためです。
+`1e301` は日数の値としては有限でもミリ秒に換算すると `Infinity` になるため、積も検証しています。
 
 ## `remark` による取得の失敗判定
 
-Overpass はエラーを HTTP status で伝えず、`remark` として返す（status は 200 のまま）。
-`fetchOverpassData` は `remark` があれば throw する。
+Overpass はエラーを HTTP status で伝えず、`remark` として返します（status は 200 のまま）。
+`osmFetcher` は `remark` があれば throw します。
 
 このクエリは `out` 文が 2 つあるので、`out body` で way が写出された後に
-`>` や 2 つ目の `out` が timeout / OOM になると、要素が一部だけ入ったまま
-`remark` が付く。
-実測でも `ways=7008 / nodes=0` + `remark` のような応答が得られる。
+`>` や 2 つ目の `out` が timeout / OOM になると、要素が一部だけ入ったまま `remark` が付きます。
+実測でも `ways=7008 / nodes=0` + `remark` のような応答が得られます。
 
-これを返すと欠けたデータがキャッシュに保存され、TTL が解けて不完全な地図が
-TTL の間使われる。
-失敗として扱うのはこのため。
-応答全体に対する例外なので、
-セル単位のカウントにはしない。
-
-## 自前 Overpass への振り分け
-
-取得は 2 層に分かれている（`osm-fetcher.ts`）。
-
-| 層 | 関数 | 担当 |
-|---|---|---|
-| 低レベル | `fetchOverpassData(endpoint, boundaries)` | 1 つの endpoint に投げるだけ。env も coverage も見ない |
-| ルーティング | `createOverpassFetcher(fetch)` が返す `OSMFetcher` | env を読み、セルを分配し、低レベルを endpoint ごとに呼ぶ |
-
-`requireOSMData` に注入されるのはルーティング層（既定は `overpassFetcher`）。
-低レベルを差し替えられるので、テストは `(endpoint, boundaries)` の呼び出しを観測できる。
-
-分配は**座標**で決める。
-**空の応答では判定しない。**
-
-| セル | 送り先 | キャッシュ |
-|---|---|---|
-| 完全にカバレッジ内 | 自前 | **しない** |
-| 完全に外 | 外部 | する |
-| カバレッジを跨ぐ | 外部（丸ごと） | する |
-
-**セルは分割しない。** 跨ぐセルは丸ごと外部へ回す。
-部分的な取得が起きないので、部分セルが保存される余地がない。
-
-自前の結果はキャッシュしない。
-跨ぐセルと外のセルは外部の結果なのでキャッシュする。
-カバレッジ内の空は「本当に道が無い」なので、そのまま返して再送しない。
-自前が 5xx / タイムアウト / `remark` で throw したときだけ、そのグループを外部へ再送する。
-
-環境変数（`OVERPASS_ENDPOINT` / `OSM_SELF_HOSTED_ENDPOINT` /
-`OSM_SELF_HOSTED_COVERAGE`）と運用は [`infra/README.md`](../../../infra/README.md) を参照。
+これを返すと欠けたデータがキャッシュに保存され、TTL が解けて不完全な地図が使われ続けます。
+失敗として扱うのはこのためです。
+応答全体に対する例外なので、セル単位のカウントにはしません。
 
 ## 一時ファイル
 
-`save` は `{base}-tmp.{pid}.{seq}.json` に書いてから `rename` することで、 atomic に更新する。
-プロセスが `rename` 前に死ぬ（SIGKILL / OOM）と一時ファイルが残る。
-更新ジョブの冒頭で **1 時間以上古いものだけ**削除する（削除件数は journal に出る）。
-`my-important-tmp.backup.json` のような無関係なファイルは消さない。
+`save` は `{base}.{uuid}.json` に書いてから `rename` することで atomic に更新します。
+プロセスが `rename` 前に死ぬ（SIGKILL / OOM）と一時ファイルが残ります。
+更新ジョブの冒頭で **1 時間以上古いものだけ**削除します（削除件数は journal に出ます）。
+`my-important-tmp.backup.json` のような無関係なファイルは消しません。
 
 ## 既知の制約
 
-- **同時失効（thundering herd）**: セルは探索された時点で入るので TTL も一斉に満了する。
-  猶予 30 日が経過すると全セルが同じ実行で失効し、1 クエリに大量の bbox 句が詰まる。
-  1 回の更新で扱う失効セルは `MAX_OSM_CELLS` 枚までなので、残りは次回の実行に回る。
-  それでも 1 クエリの応答は 1 個の `App.OSMData` として実体化するため、
-  上限値を実測ログ（`log_lines`）で見直す余地がある
-- **クライアント側の時間予算は持たない**: `fetch` はサーバ側の `[timeout:30]` に任せる。
-  応答が返らない場合は呼び出し元の `curl --max-time` まで待つ
-- **レートリミットは未実装**: 同時接続数の制限・429 の待機・リトライは無い (Issue #116)
-- **`remark` の付かない空応答は検出できない**: 上記 `remark` 検査で防げない経路
-  （プロキシ異常など）で空が来ると、30 日間そのままキャッシュされる
-- **eviction（使われなくなったセルの削除）は未実装**。TTL は上書きのみ
+- **同時失効（thundering herd）**: セルは探索された時点で入るので TTL も一斉に満了します。
+  猶予 30 日が経過すると全セルが同じ実行で失効し、1 クエリに大量の bbox 句が詰まります。
+  1 回の更新で扱う失効セルは `MAX_OSM_CELLS` 枚までなので、残りは次回の実行に回します。
+  上限値は実測ログで見直す余地があります
+- **取得の待ち時間**: `osmFetcher` は 60 秒でタイムアウトします。
+  クライアント側の時間予算は持っていません
+- **レートリミットは未実装**: 同時接続数の制限・429 の待機・リトライはありません (Issue #116)
+- **`remark` の付かない空応答は検出できません**: プロキシ異常などで空が来ると 30 日間そのままキャッシュされます
+- **eviction（使われなくなったセルの削除）は未実装**: TTL は上書きのみです
 
 ## データフロー
 
 ```mermaid
-graph
-    OriginalBoundary["targetBoundary (Boundary)"]
-    subgraph requireOSMData
-        MergedOSMData["mergedOSMData (OSMData)"]
-        OriginalBoundary --divideBoundary--> dividedBoundaries
+flowchart TB
+    Boundary["bbox (Boundary)"]
+    Cells["divideBoundary (1/64° セル)"]
+    Route{"カバレッジ内?"}
+    Self["osmFetcher (自前)"]
+    CacheRead["cachedArrayFetcher (read)"]
+    Dedup{"進行中?"}
+    External["osmFetcher (外部)"]
+    CacheSave["splitOSMData → cache.save"]
+    Merge["mergeOSMData"]
+    Trim["trimOSMData"]
+    Result["OSMData"]
+    Refresh["refreshExpiredOSMCache (定期更新)"]
+    RefreshSave["fsCache.save"]
 
-        boundariesToGet["boundariesToGet (Boundary[])"]
-        boundariesToQuery["boundariesToQuery (Boundary[])"]
-        requiredMapData["requiredMapData (OSMData)"]
-        cachedMapData["cachedMapData (OSMData[])"]
-
-        dividedBoundaries --read--> cacheReadResult
-
-        cacheReadResult --if NoCacheAvailable--> boundariesToGet
-        cacheReadResult --if OSMData--> cachedMapData
-        boundariesToGet --simplifyBoundaries--> boundariesToQuery
-        boundariesToQuery --require--> requiredMapData
-        requiredMapData --save--> Void00000["void"]
-        cachedMapData --> MergedOSMData
-        requiredMapData --> MergedOSMData
-    end
-    ResultMapData["result (MapData)"]
-    MergedOSMData --TrimOSMData --> ResultMapData
-
-    subgraph refreshExpiredOSMCache ["refreshExpiredOSMCache (定期更新)"]
-        CachedCells["listCachedOSMCells (mtime)"]
-        Expired["expired (TTL 超過)"]
-        Saved["save (空でも保存)"]
-        CachedCells --> Expired
-        Expired --1クエリ--> Saved
-    end
+    Boundary --> Cells --> Route
+    Route -- 内 --> Self --> Merge
+    Route -- 外 --> CacheRead --> Dedup
+    Dedup -- join --> Merge
+    Dedup -- missing --> External --> CacheSave --> Merge
+    Merge --> Trim --> Result
+    Refresh --> RefreshSave
 ```

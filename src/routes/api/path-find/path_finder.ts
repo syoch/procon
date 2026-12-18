@@ -1,7 +1,7 @@
 import { CalculateCost } from "../../../lib/cost_calculator";
 import { canTraverseBackward, canTraverseForward } from "../../../lib/utils/direction";
 import { distanceOf } from "../../../lib/utils/haversine";
-import { isKnownWidth } from "../../../lib/road_width";
+import { isKnownWidth, type RoadWidthLimit } from "../../../lib/road_width";
 import type { ScoringProfile } from "../../../lib/mode_scoring";
 import { travelTimeFactor, type SpeedProfile } from "./travel_speed";
 import { PriorityQueue } from "../../../lib/utils/priorityQueue";
@@ -84,6 +84,11 @@ export type PathFindOptions = {
    * 省略時と速度一定のモード (徒歩・自転車) は距離のまま
    */
   speed?: SpeedProfile;
+  /**
+   * 通れる道の幅の下限 [m] (mode_profiles の minRoadWidth)。
+   * 幅が既知の区間の最小値が下限未満の辺は通らない。幅が分からない辺は通れるものとして扱う。
+   */
+  minRoadWidth?: RoadWidthLimit;
   /** 交差点での曲がり方ごとの罰 [秒] (turn.ts)。省略時は DEFAULT_TURN_PENALTY_SECONDS */
   turnPenaltySeconds?: TurnPenaltySeconds;
 };
@@ -179,6 +184,12 @@ export function pathFind(graph: App.SearchGraph, params: App.SearchParameters, b
 
       const nextNodeId = edge.begin === currentNodeId ? edge.end : edge.begin;
       const computedEdge = getComputedNode(graph, edge, options.scoring);
+
+      // 幅の下限より狭い既知の区間を含む辺は通らない (変換時に記録した最小幅で判定する)
+      if (options.minRoadWidth && computedEdge.type === "ComputedEdge" && computedEdge.min_known_width !== null) {
+        const required = computedEdge.direction === "both" ? options.minRoadWidth.twoWay : options.minRoadWidth.oneWay;
+        if (computedEdge.min_known_width < required) continue;
+      }
 
       const edgeCost = edgeCostCache.get(edge.id) ?? calculateEdgeCost(computedEdge, params, options);
       edgeCostCache.set(edge.id, edgeCost);

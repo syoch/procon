@@ -144,7 +144,7 @@ describe("buildMeshData / sliceAtHeight", () => {
 });
 
 describe("requirePlateauMeshes", () => {
-  const memoryCache = () => new TableCache<string, PlateauMeshData>(10);
+  const memoryCache = () => new TableCache<string, PlateauMeshData>(10, (mesh) => mesh);
   const mesh = coordinateToMesh(37.4474, 138.8513);
   const mesh_bound = meshBoundary(mesh);
 

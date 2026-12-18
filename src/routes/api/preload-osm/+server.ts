@@ -2,11 +2,9 @@ import { json } from '@sveltejs/kit';
 
 import type { RequestHandler } from './$types';
 import { z } from 'zod';
-import { getCacheManager } from '$lib/osm/fs-cache-manager';
-import { overpassFetcher } from '$lib/osm/osm-fetcher';
-import { requireOSMData, OSMCellLimitError } from '$lib/osm';
+import { getOsmDataFetcher, OSMCellLimitError } from '$lib/osm';
 import { divideBoundary, simplifyBoundaries } from '$lib/osm/boundary';
-import { routeBoundaries, selfHostedConfig } from '$lib/osm/endpoint-routing';
+import { isSelfHostedBoundary, selfHostedConfig } from '$lib/osm/endpoint-routing';
 import { getBoundaryBox } from '$lib/osm/path-boundary';
 import { RequestContext } from '$lib/tracing/requestContext';
 
@@ -21,7 +19,6 @@ const requestSchema = z.object({
 });
 export const POST: RequestHandler = async ({ request }) => {
   const requestedAt = new Date();
-  const osmCacheManager = getCacheManager();
   const reqCtx = new RequestContext(requestedAt, "POST", request.url);
 
   try {
@@ -35,24 +32,25 @@ export const POST: RequestHandler = async ({ request }) => {
     const bbox = getBoundaryBox(begin, end ?? begin);
     reqCtx.log(`boundary: minLat=${bbox.minLat} minLng=${bbox.minLng} maxLat=${bbox.maxLat} maxLng=${bbox.maxLng}`);
 
+    const fetcher = getOsmDataFetcher();
     const config = selfHostedConfig();
     if (config === null) {
       // ルーティングが無効なら現行どおり全部を温める
-      await requireOSMData(reqCtx, bbox, osmCacheManager, overpassFetcher, true);
+      await fetcher.fetch(bbox);
       return json({ success: true });
     }
 
     // 自前が担当するセル (完全にカバレッジ内) は先読みしない。
     // 自前は live で返し、その結果はキャッシュしないので、温めても捨てられる
-    const { fallback } = routeBoundaries(divideBoundary(bbox), config.coverage);
-    if (fallback.length === 0) {
+    const cells = divideBoundary(bbox).filter((cell) => !isSelfHostedBoundary(cell));
+    if (cells.length === 0) {
       // 全部カバレッジ内。フェッチ 0 件でも成功
       return json({ success: true });
     }
 
     // 外部が担当するセルだけを、まとめた矩形ごとに温める
-    for (const rect of simplifyBoundaries(fallback)) {
-      await requireOSMData(reqCtx, rect, osmCacheManager, overpassFetcher, true);
+    for (const rect of simplifyBoundaries(cells)) {
+      await fetcher.fetch(rect);
     }
 
     return json({ success: true });

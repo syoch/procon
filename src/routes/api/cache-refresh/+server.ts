@@ -3,7 +3,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { env } from '$env/dynamic/private';
 import { refreshExpiredOSMCache, ttlMs } from '$lib/osm/expired-cache';
-import { getCacheManager } from '$lib/osm/fs-cache-manager';
+import { getOsmFsCache } from '$lib/osm/cache';
 import { overpassFetcher } from '$lib/osm/osm-fetcher';
 
 /**
@@ -23,7 +23,7 @@ export const POST: RequestHandler = async ({ request }) => {
     return json({ error: '認証に失敗しました' }, { status: 401 });
   }
 
-  const cacheManager = getCacheManager();
+  const cacheManager = getOsmFsCache();
 
   try {
     await cacheManager.cleanupStaleTempFiles().catch((e) => console.warn('一時ファイルの掃除に失敗しました', e));

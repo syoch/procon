@@ -4,7 +4,7 @@
 
 ## なぜ必要か
 
-本番の `RequestContext`（`src/lib/requestContext.ts`）は `requireOSMData` だけを計測している。
+本番の `RequestContext` は OSM 取得段の内訳を計測していない。
 グラフ構築（`CrossConvert` / `fold2DegreeEdges`）、経路探索（`pathFind`）、
 急カーブ判定は**どこにも計測が入っていない**。実際測ると 1 検索の CPU の
 **約 88% が可視化されていない**。
@@ -49,8 +49,8 @@ node で実行する。アプリと同じ TypeScript ソースを `$lib` など�
 | シナリオ | 測るもの | 実行される頻度 |
 |---|---|---|
 | `pipeline` | データ層 → グラフ構築 → 経路探索 → 急カーブの 1 検索の CPU 内訳（全モード） | 検索のたび |
-| `split` | `SplitOSMData` 単体 | キャッシュ保存時のみ（新規セル / TTL 失効） |
-| `cache-read` | ファイルキャッシュが全ヒットした状態での `requireOSMData` | 検索のたび |
+| `split` | `splitOSMData` 単体 | キャッシュ保存時のみ（新規セル / TTL 失効） |
+| `cache-read` | ファイルキャッシュが全ヒットした状態での OSM 取得 | 検索のたび |
 
 `pipeline` は全モード（`walk` / `bicycle` / `car` / `motorcycle` / `truck`）を測る。
 モードでグラフの大きさも経路も変わるので（開発機の実測で `searchGraphEdges` が
@@ -304,7 +304,7 @@ CI はその 1 行で注記の等級を切り替える。
 
 ### 許容倍率
 
-1.5 のまま緩めにしている。検出したいのは `SplitOSMData` の O(E×C) から O(E) へみたいな
+1.5 のまま緩めにしている。検出したいのは `splitOSMData` の O(E×C) から O(E) へみたいな
 **アルゴリズム単位**の変化（数倍）であって、数値が 1.2 倍動いた程度ではない。
 同じランナー・同じフィクスチャで 2 回測すると machine 間の差は小さく、同じコードを 2 回
 計測したときの項目の比率は 0.87〜1.07 倍に収まる（開発機での実測）。1.2 倍は測定ノイズの
@@ -372,13 +372,13 @@ OSM_CACHE_DIR/
 ```
 
 セルファイル名が領域を表し、規模もセルから数えられるので manifest は置かない。
-セルファイル名は `fs-cache-manager` の `encodeFilename` と同じ形式にする。
+セルファイル名は `osm/cache.ts` の `encodeFilename` と同じ形式にする。
 `cache-read` シナリオはこのセルを実際に `read` するため、
 ファイル名と中身の形式を変えると壊れる。
 
 ### 取得する
 
-`scripts/fetch-fixture.ts` が `requireOSMData` を通すので、
+`scripts/fetch-fixture.ts` が本番と同じ取得 fetcher を通すので,
 セルの分割・問い合わせ・保存はすべて本番と同じ経路になる。
 取得済みのセルは `read` が飛ばし、残りを `simplifyBoundaries` で 1 クエリにまとめるので、
 1 回の実行で投げるクエリは 1 本だけになる。
@@ -424,8 +424,8 @@ bench/
 ├── scenarios/
 │   ├── types.ts                   # Scenario と ScenarioResult の型
 │   ├── pipeline.ts                # 1 検索の CPU 内訳
-│   ├── split.ts                   # SplitOSMData 単体
-│   └── cache-read.ts              # requireOSMData（キャッシュ全ヒット）
+│   ├── split.ts                   # splitOSMData 単体
+│   └── cache-read.ts              # OSM 取得（キャッシュ全ヒット）
 └── scripts/
     ├── fetch-fixture.ts           # OSM_CACHE_DIR にフィクスチャを用意する
     └── measure-noise.mjs          # 同じコードを N 回測ってばらつきを採取する
@@ -473,7 +473,7 @@ way の id はモードをまたいで同じなのでこれで比べられる。
 ## 正しさの検証について
 
 このハーネスは**時間を測るだけ**で、出力の正しさは検証しない。
-`SplitOSMData` の重複やセル取りこぼしの検証は
+`splitOSMData` の重複やセル取りこぼしの検証は
 `tests/osm-cache/split-osm-data.test.ts` の責務なので、そちらに回帰テストを書くこと。
 
 `pipeline` の `pathLength`（情報）が 0 になったら測定が成立していない

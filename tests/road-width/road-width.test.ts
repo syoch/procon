@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { applyGsiWidths, GsiRoadIndex, isKnownWidth, MATCH_HIGHWAYS, measureWidthCoverage, removeNarrowEdges } from "../../src/lib/road_width";
+import { applyGsiWidths, applyGsiWidthsToSegments, GsiRoadIndex, isKnownWidth, isPassableByWidth, MATCH_HIGHWAYS, measureWidthCoverage, removeNarrowEdges } from "../../src/lib/road_width";
 import { parseGsiRoadTile, widthClassToMeters, type GsiRoadSegment } from "../../src/lib/gsi/parse";
 import { coordinateToTile, requireGsiRoadSegments, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, tilesForBoundary, type GsiTile } from "../../src/lib/gsi";
 import { cachedFetcher, type CacheManager, type DataFetcher } from "$lib/utils/cache";
@@ -120,6 +120,31 @@ describe("applyGsiWidths / removeNarrowEdges", () => {
     applyGsiWidths(graph, index);
     expect(measureWidthCoverage(graph)).toEqual({ known: 2, total: 2, ratio: 1 });
     expect(measureWidthCoverage({ nodes: {}, edges: {} }).ratio).toBeNull();
+  });
+
+  test("fold 後の区間にも幅員を補い、最小幅で下限判定できる", () => {
+    const graph: App.SearchGraph = {
+      nodes: {
+        a: { type: "MapVCrossNode", id: "a", coordinate: { lat: 37.45, lng: 138.851 }, edges: ["e1"], group_nodes: ["a"] },
+        b: { type: "MapVCrossNode", id: "b", coordinate: { lat: 37.45, lng: 138.852 }, edges: ["e1"], group_nodes: ["b"] },
+      },
+      edges: {
+        e1: {
+          type: "FoldedEdge", id: "e1", begin: "a", end: "b", direction: "both",
+          segments: [
+            { begin_coordinate: { lat: 37.45, lng: 138.851 }, end_coordinate: { lat: 37.45, lng: 138.852 }, highway: "residential", width: null, sidewalk: null, tags: {} },
+          ],
+        },
+      },
+    };
+    const edge = graph.edges.e1;
+    if (edge.type !== "FoldedEdge") throw new Error("unexpected");
+    expect(applyGsiWidthsToSegments(graph, index)).toBe(1);
+    expect(edge.segments[0].width).toBe(4);
+    expect(isPassableByWidth(edge.segments, "both", { twoWay: 5.5, oneWay: 3.0 })).toBe(false);
+    expect(isPassableByWidth(edge.segments, "forward", { twoWay: 5.5, oneWay: 3.0 })).toBe(true);
+    expect(isPassableByWidth([{ width: null }], "both", { twoWay: 5.5, oneWay: 3.0 })).toBe(true);
+    expect(isPassableByWidth(edge.segments, "both", undefined)).toBe(true);
   });
 
   test("幅員を補う対象は車両が通る道", () => {

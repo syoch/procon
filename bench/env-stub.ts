@@ -1,7 +1,7 @@
 /**
  * `$env/dynamic/private` の bench 用差し替え。
  *
- * `fs-cache-manager` などは import 時に環境変数を読むため、bench からは
+ * OSM のキャッシュは最初の呼び出しで環境変数を読むため、bench からは
  * `process.env` 経由で差し込めるようにしておく（`cache-read` シナリオが
  * 実行時に `OSM_CACHE_DIR` を上書きする）。
  */
