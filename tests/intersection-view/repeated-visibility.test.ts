@@ -39,7 +39,7 @@ vi.mock("../../src/lib/intersection_view", async (importOriginal) => {
     ...actual,
     applyIntersectionVisibility: (graph: App.CrossConvertedGraph, visibility: ReadonlyMap<string, number>) => {
       const applied = actual.applyIntersectionVisibility(graph, visibility);
-      const edge = Object.values(graph.edges).find((e) => e.id === WEST_EAST_EDGE_ID || e.id === EAST_WEST_EDGE_ID);
+      const edge = graph.edges[WEST_EAST_EDGE_ID];
       applyCalls.push({ graph, viewScoreAfter: edge?.type === "MapVCrossEdge" ? edge.view_score : undefined });
       return applied;
     },
@@ -69,9 +69,8 @@ const NODES: Record<number, { lat: number; lng: number }> = {
   3: at(3500, 0),
   4: at(0, 100),
 };
-// CrossConvert が作る、X の中の西 ↔ 東の辺の id
+// CrossConvert が作る、X の中を西から入って東へ出る辺の id (経路はこの向きに通る)
 const WEST_EAST_EDGE_ID = "2_1_2_3";
-const EAST_WEST_EDGE_ID = "2_3_2_1";
 
 const osmData: App.OSMData = {
   elements: [
@@ -115,9 +114,9 @@ test("探索をやり直しても、交差点の見通しは view_score に 1 �
   expect(new Set(applyCalls.map((c) => c.graph)).size).toBe(1);
 
   const scores = applyCalls.map((c) => c.viewScoreAfter);
-  console.info("西↔東の辺の view_score (applyIntersectionVisibility を呼んだ後):", scores);
+  console.info("西→東の辺の view_score (applyIntersectionVisibility を呼んだ後):", scores);
 
-  // 直進なので角度スコアは 1。見通し度は min(西から 1/3, 東から 1) = 1/3。
+  // 視界スコアは西から進入したときの見通し度 1/3。
   // 何回探索しても 1/3 のままであるべき
   for (const score of scores) {
     expect(score).toBeCloseTo(1 / 3, 6);

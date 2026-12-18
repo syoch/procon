@@ -80,28 +80,31 @@ describe("applyIntersectionVisibility", () => {
     if (cc instanceof Error) throw cc;
     return cc;
   };
+  /** 交差点の中の辺 (a の方向から入り、b の方向へ出る) の視界スコア */
   const viewScore = (graph: App.CrossConvertedGraph, a: string, b: string) => {
-    const edge = Object.values(graph.edges).find((e) =>
-      e.type === "MapVCrossEdge" && [e.begin, e.end].sort().join() === [`x_${a}`, `x_${b}`].sort().join());
+    const edge = Object.values(graph.edges).find((e) => e.type === "MapVCrossEdge" && e.begin === `x_${a}` && e.end === `x_${b}`);
     return edge?.type === "MapVCrossEdge" ? edge.view_score : NaN;
   };
 
-  test("交差点の中の辺の視界スコアに、両端の見通しのうち悪い方を掛ける", () => {
-    const original = convert();
+  test("交差点の中の辺の視界スコアに、進入方向の見通しを掛ける", () => {
     const graph = convert();
     const visibility = computeIntersectionVisibility(crossroad(), new ObstacleIndex(obstacleMap([southEastBuilding])));
-    expect(applyIntersectionVisibility(graph, visibility)).toBe(6);
-    // 南 → 東 (右折) は 0.5 倍
-    expect(viewScore(graph, "s", "e")).toBeCloseTo(viewScore(original, "s", "e") * 0.5);
-    // 南 → 北 (直進) も南からの進入なので 0.5 倍
-    expect(viewScore(graph, "s", "n")).toBeCloseTo(viewScore(original, "s", "n") * 0.5);
-    // 北 ↔ 西 は見通しが良いのでそのまま
-    expect(viewScore(graph, "n", "w")).toBeCloseTo(viewScore(original, "n", "w"));
+    // 十字路の向き付きの辺は 4 × 3 = 12 本。どれも進入方向の見通しが分かる
+    expect(applyIntersectionVisibility(graph, visibility)).toBe(12);
+    // 南から入る辺は、どこへ出ても 0.5 倍 (右折・直進・左折)
+    expect(viewScore(graph, "s", "e")).toBeCloseTo(0.5);
+    expect(viewScore(graph, "s", "n")).toBeCloseTo(0.5);
+    expect(viewScore(graph, "s", "w")).toBeCloseTo(0.5);
+    // 同じ 2 本の道でも、北から南へ抜ける向きは北の見通し (1) を使う
+    expect(viewScore(graph, "n", "s")).toBeCloseTo(1);
+    // 東から入る辺は 0.5 倍、西から入る辺はそのまま
+    expect(viewScore(graph, "e", "w")).toBeCloseTo(0.5);
+    expect(viewScore(graph, "w", "n")).toBeCloseTo(1);
   });
 
   test("見通しが分からない辺はそのまま", () => {
     const graph = convert();
     expect(applyIntersectionVisibility(graph, new Map())).toBe(0);
-    expect(viewScore(graph, "s", "e")).toBeCloseTo(viewScore(convert(), "s", "e"));
+    expect(viewScore(graph, "s", "e")).toBe(1);
   });
 });

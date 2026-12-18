@@ -43,6 +43,8 @@ export const MODE_PROFILES: Record<ModeId, ModeProfile> = {
     scoring: SCORING_PROFILES.walk,
     // 徒歩 80m を 1 分 (不動産の表示に関する公正競争規約の徒歩所要時間) = 4.8 km/h
     speed: { kind: "constant", kmh: 4.8 },
+    // 歩行者は曲がること自体の負担が小さい (仮の値)
+    turnPenaltySeconds: { straight: 0, follow: 0, left: 2, right: 2, uturn: 5 },
     // 徒歩と自転車は同じ重みとし、違いは混在スコアの中身 (何から分かれているか) で出す (仮の値)。
     // 変更前 (混在 0.3・視界 0.5・幅員 0.2) から、混在を 0.3 → 0.5 に上げ、視界を 0.5 → 0.3 に下げた (幅員は 0.2 のまま)。
     // - 混在: 歩行者・自転車にとっては車と分かれていることが最も大事なため重くする
@@ -63,6 +65,8 @@ export const MODE_PROFILES: Record<ModeId, ModeProfile> = {
     scoring: SCORING_PROFILES.bicycle,
     // 15 km/h (仮の値。出典なし。所要時間の表示だけに使い、経路には影響しない)
     speed: { kind: "constant", kmh: 15 },
+    // 自転車の右折は二段階右折 (道路交通法 第34条第3項) になるので重くする (仮の値)
+    turnPenaltySeconds: { straight: 0, follow: 0, left: 3, right: 15, uturn: 30 },
     // 徒歩と同じ重み (理由は徒歩を参照)
     defaultParameters: { lambda: 1, mix_score_weight: 0.5, view_score_weight: 0.3, width_score_weight: 0.2 },
   },
@@ -127,6 +131,8 @@ export const MODE_PROFILES: Record<ModeId, ModeProfile> = {
     scoring: SCORING_PROFILES.truck,
     // 大型トラックの高速道路の法定速度 90 km/h (2024-04-01 から。トレーラーは 80 km/h のまま)
     speed: { kind: "motor", motorwayKmh: 90 },
+    // 大型車は内輪差が大きく左折の巻き込みに特に注意が要り、右折も時間がかかる (仮の値)
+    turnPenaltySeconds: { straight: 0, follow: 0, left: 10, right: 20, uturn: 120 },
     defaultParameters: { lambda: 1, mix_score_weight: 0.1, view_score_weight: 0.3, width_score_weight: 0.6 },
   },
 };
