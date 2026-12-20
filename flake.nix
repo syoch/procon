@@ -28,7 +28,7 @@
           pname = "procon-server";
           version = "0.1.0";
 
-          src = ./app;
+          src = ./.;
           pnpmDeps = pkgs.fetchPnpmDeps {
             inherit (finalAttrs) pname version src;
             hash = "sha256-nMji8Hh7clQP5RsnW58yXGxrGGB1zBlHl8c+6QCd3EI=";
@@ -161,8 +161,12 @@
           ln -sf ${./infra/procon-site.conf} /etc/nginx/sites-enabled/procon-site.conf
           rm -f /etc/nginx/sites-enabled/default
           ln -sf ${self.packages.${system}.procon-service-unit} /etc/systemd/system/procon-app.service
-          ln -sf ${self.packages.${system}.procon-cache-refresh-service} /etc/systemd/system/procon-cache-refresh.service
-          ln -sf ${self.packages.${system}.procon-cache-refresh-timer} /etc/systemd/system/procon-cache-refresh.timer
+          ln -sf ${
+            self.packages.${system}.procon-cache-refresh-service
+          } /etc/systemd/system/procon-cache-refresh.service
+          ln -sf ${
+            self.packages.${system}.procon-cache-refresh-timer
+          } /etc/systemd/system/procon-cache-refresh.timer
 
           install -d -m 0755 -o procon -g procon /var/cache/procon/osm
 
@@ -290,7 +294,9 @@
           Type=simple
           User=overpass
           Group=overpass
-          ExecStart=${pkgs.nginx}/bin/nginx -c ${self.packages.${system}.overpass-nginx-conf} -p /run/overpass -e /run/overpass/nginx-error.log -g 'daemon off;'
+          ExecStart=${pkgs.nginx}/bin/nginx -c ${
+            self.packages.${system}.overpass-nginx-conf
+          } -p /run/overpass -e /run/overpass/nginx-error.log -g 'daemon off;'
           Restart=on-failure
 
           [Install]
@@ -317,7 +323,9 @@
           ln -sf ${self.packages.${system}.overpass-tmpfiles} /etc/tmpfiles.d/overpass.conf
           systemd-tmpfiles --create /etc/tmpfiles.d/overpass.conf
 
-          ln -sf ${self.packages.${system}.overpass-dispatcher-unit} /etc/systemd/system/overpass-dispatcher.service
+          ln -sf ${
+            self.packages.${system}.overpass-dispatcher-unit
+          } /etc/systemd/system/overpass-dispatcher.service
           ln -sf ${self.packages.${system}.overpass-fcgi-unit} /etc/systemd/system/overpass-fcgi.service
           ln -sf ${self.packages.${system}.overpass-nginx-unit} /etc/systemd/system/overpass-nginx.service
 

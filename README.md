@@ -1,42 +1,53 @@
-# sv
+# WideNavi
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+## ビルド
 
-## Creating a project
-
-If you're seeing this, you've probably already done this step. Congrats!
-
-```sh
-# create a new project
-npx sv create my-app
+```shell
+nix build .#procon-server
 ```
 
-To recreate this project with the same configuration:
+## 開発サーバー (Linux)
 
-```sh
-# recreate this project
-pnpm dlx sv@0.16.1 create --template minimal --types jsdoc --add eslint sveltekit-adapter="adapter:static" --install pnpm app
+自前 Overpass API を使う場合、以下のコマンドを先に実行しておく
+
+```shell
+export OSM_SELF_HOSTED_ENDPOINT=(セルフホストしてる Overpass API のエンドポイント)
+export OSM_SELF_HOSTED_COVERAGE=(セルフホストしてる Overpass API のカバレッジ, min lat, min lon, max lat, max lon の順にカンマ区切りで指定)
 ```
 
-## Developing
+Tracing を使う場合は以下のコマンドを先に実行しておく
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+```shell
+export DATABASE_LOCATOR=(Tracing 等で使う sqlite データベースへのパス. ファイルが存在してなくても OK)
 ```
 
-## Building
+サーバーの起動は以下のコマンドで行う
 
-To create a production version of your app:
-
-```sh
-npm run build
+```shell
+export OVERPASS_ENDPOINT=(Overpass API のエンドポイント)
+export OSM_CACHE_DIR=(キャッシュに使うディレクトリ)
+pnpm run dev --port 10002 --host 0.0.0.0
 ```
 
-You can preview the production build with `npm run preview`.
+## 開発サーバー (Windows, cmd.exe)
 
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+自前 Overpass API を使う場合、以下のコマンドを先に実行しておく
+
+```shell
+set OSM_SELF_HOSTED_ENDPOINT=(セルフホストしてる Overpass API のエンドポイント)
+set OSM_SELF_HOSTED_COVERAGE=(セルフホストしてる Overpass API のカバレッジ, min lat, min lon, max lat, max lon の順にカンマ区切りで指定)
+```
+
+Tracing を使う場合は以下のコマンドを先に実行しておく
+
+```shell
+set DATABASE_LOCATOR=(Tracing 等で使う sqlite データベースへのパス. ファイルが存在してなくても OK)
+```
+
+サーバーの起動は以下のコマンドで行う
+
+```shell
+set OVERPASS_ENDPOINT=(Overpass API のエンドポイント)
+set OSM_CACHE_DIR=(キャッシュに使うディレクトリ)
+pnpm run dev --port 10002 --host 0.0.0.0
+```
