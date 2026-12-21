@@ -13,6 +13,7 @@
 	import VehicleSelect from "./VehicleSelect.svelte";
 	import SearchField from "./SearchField.svelte";
 	import SpeedSafetySlider from "./SpeedSafetySlider.svelte";
+	import AvoidOptions from "./AvoidOptions.svelte";
 
 	let {
 		onback,
@@ -35,6 +36,8 @@
 	const ctx = MainAppContext.getInstance();
 
 	let showSliders = $state(false);
+	/** 「避けたいもの」で選ばれた項目 (まだ検索には渡していない) */
+	let avoidList: string[] = $state([]);
 </script>
 
 {#snippet scoreSliders()}
@@ -81,7 +84,10 @@
 	</div>
 {/snippet}
 
-<div class="panel">
+<div
+	class="panel"
+	class:panel-scroll={ctx.state.appState === "menu-detail"}
+>
 	<div class="header">
 		<div class="logo" transition:fade={{ duration: 140 }}><WideNaviLogo /></div>
 
@@ -113,6 +119,9 @@
 			<SpeedSafetySlider />
 		</div>
 		{@render scoreSliders()}
+		<div class="avoid-layer" transition:fade={{ duration: 140 }}>
+			<AvoidOptions bind:selected={avoidList} />
+		</div>
 	{:else}
 		<div class="item location" style="height: 124px;">
 			<span>始点</span><br />
@@ -193,7 +202,13 @@
 		</div>
 
 		{#if showSliders}
-			{@render scoreSliders()}
+			<!-- スライダーとチェックボックスをまとめて、ホイールでスクロールできる枠に入れる -->
+			<div class="result-adjust">
+				{@render scoreSliders()}
+				<div class="avoid-layer">
+					<AvoidOptions bind:selected={avoidList} />
+				</div>
+			</div>
 		{:else if informationGraph && informationGraph.type && informationGraph.type.length > 0}
 			<Navigation
 				begin={ctx.state.begin.query}
@@ -221,6 +236,23 @@
 
 		display: flex;
 		flex-direction: column;
+	}
+
+	/* 検索前の画面は項目が多いので、パネル全体をホイールでスクロールできるようにする。
+	   結果画面は Navigation が自分でスクロールするので対象外 */
+	.panel-scroll {
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
+	}
+
+	.panel-scroll > :global(*) {
+		flex-shrink: 0;
+	}
+
+	.avoid-layer {
+		margin-top: 24px;
+		padding-bottom: 32px;
 	}
 
 	.header {
@@ -294,11 +326,20 @@
 	}
 
 	.slider-popover {
-		top: 575px; /* 開閉ボタン (542px) のすぐ下 */
-		max-height: calc(
-			100% - 590px
-		); /* 低い画面では、はみ出さずスクロールにする */
-		overflow-y: auto;
+		flex-shrink: 0;
 		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+	}
+
+	.custom-slider {
+	accent-color: var(--wn-green);
+	}
+
+	/* 結果画面でスコア調整を開いたときの枠。パネルの残りの高さを使い、はみ出す分はスクロールにする */
+	.result-adjust {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
 	}
 </style>
