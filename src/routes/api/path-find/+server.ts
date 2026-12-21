@@ -20,6 +20,12 @@ const paramsSchema = z.object({
     width_score_weight: z.number(),
     // 安全をどれだけ重視するか (0 で最短。負の値は「危ない道ほど得」になるので許さない)
     lambda: z.number().min(0),
+    // 避けたいもの (交差点で曲がる・信号・一時停止)。true の項目を避ける。省略時はどれも避けない
+    avoid: z.object({
+        turn: z.boolean(),
+        signal: z.boolean(),
+        stop: z.boolean(),
+    }).optional(),
 });
 // 通れる道の指定は mode と wayHighway のどちらか一方 (両方指定するとどちらが優先か曖昧なので 400 にする)。
 // - mode を指定する形式: 通れる道はモードのルールで決まる。parameters は省略でき、省略時はモードの既定値

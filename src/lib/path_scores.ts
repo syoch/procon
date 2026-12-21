@@ -28,6 +28,10 @@ export type PathScoreSummary = {
   roadCurve: ScoreAverage;
   /** 交差点での曲がり方ごとの回数 */
   turns: Record<App.TurnKind, number>;
+  /** 信号のある交差点の数 */
+  signals: number;
+  /** 一時停止の数 */
+  stops: number;
   /** PLATEAU の見通し度 (建物データがある交差点だけ) */
   plateau: ScoreAverage;
 };
@@ -54,6 +58,8 @@ export function summarizePathScores(
   const mix: { score: number; weight: number }[] = [];
   const roadCurve: { score: number; weight: number }[] = [];
   const turns: Record<App.TurnKind, number> = { straight: 0, follow: 0, left: 0, right: 0, uturn: 0 };
+  let signals = 0;
+  let stops = 0;
   const plateau: { score: number; weight: number }[] = [];
 
   for (const id of pathEdges) {
@@ -65,6 +71,8 @@ export function summarizePathScores(
       mix.push({ score: edge.mix_score, weight: length });
       roadCurve.push({ score: edge.view_score, weight: length });
     } else if (edge.type === "MapVCrossEdge") {
+      if (edge.signal) signals++;
+      if (edge.stop) stops++;
       const parts = intersectionParts.get(id);
       if (!parts) continue;
       turns[parts.turn]++;
@@ -77,6 +85,8 @@ export function summarizePathScores(
     mix: average(mix),
     roadCurve: average(roadCurve),
     turns,
+    signals,
+    stops,
     plateau: average(plateau),
   };
 }
@@ -93,5 +103,6 @@ export function formatPathScores(summary: PathScoreSummary): string {
     road("視界 (道のカーブ)", summary.roadCurve),
     `  交差点の曲がり方: ${(Object.keys(TURN_LABELS) as App.TurnKind[]).map((k) => `${TURN_LABELS[k]} ${summary.turns[k]}`).join("、")}`,
     cross("視界 (PLATEAU の見通し)", summary.plateau),
+    `  信号 ${summary.signals} か所、一時停止 ${summary.stops} か所`,
   ].join("\n");
 }

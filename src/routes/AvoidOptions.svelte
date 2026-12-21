@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Figma「避けたいもの」パネル (v353_857) の実装。
-	// 今は見た目と選択状態だけを持ち、経路探索にはまだ渡していない。
+	// チェックされた項目 (value: "signal" / "turn" / "stop") は SidePanel.svelte がアプリの状態 (ctx.state.avoid) に書き、
+	// 経路探索のパラメータ (avoid) として渡す。考慮する項目の罰の秒数は avoid.ts
 
 	type AvoidItem = { value: string; label: string };
 

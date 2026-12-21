@@ -4,6 +4,7 @@
  */
 
 import { canTraverseBackward, canTraverseForward, flipDirection } from "$lib/utils/direction";
+import { nodeControl } from "../traffic_control";
 
 /**
  * maxspeed タグの値を km/h に直す (読めない値は undefined)
@@ -33,19 +34,22 @@ export function transformOSMMapToOSMGraph(osmMap: App.OSMData) {
   return buildGraphFromWays(rawNodes, rawWays);
 }
 
+/** グラフを作る前のノード (座標と、信号・一時停止) */
+type RawNode = { lat: number, lng: number, control?: App.NodeControl };
+
 /**
  * @brief Overpass のレスポンス要素を node / way に分類する
  */
 function splitElements(data: { elements: Array<any> }): {
-  rawNodes: { [id: string]: { lat: number, lng: number } },
+  rawNodes: { [id: string]: RawNode },
   rawWays: Array<any>
 } {
-  const rawNodes: { [id: string]: { lat: number, lng: number } } = {};
+  const rawNodes: { [id: string]: RawNode } = {};
   const rawWays: Array<any> = [];
 
   for (const el of data.elements) {
     if (el.type === "node") {
-      rawNodes[String(el.id)] = { lat: el.lat, lng: el.lon };
+      rawNodes[String(el.id)] = { lat: el.lat, lng: el.lon, control: nodeControl(el.tags) };
     } else if (el.type === "way") {
       rawWays.push(el);
     }
@@ -135,7 +139,7 @@ function mergeSidewalk(a: string | null, b: string | null): string | null {
  * ここでは行わない。それは crossTransform(cross_transform.js)以降の責務であり、
  * ここでは各wayの隣接ノードペアをそのまま1本の OSMEdge として展開するだけに留める。
  */
-function buildGraphFromWays(rawNodes: { [id: string]: { lat: number, lng: number } }, rawWays: Array<any>): App.OSMGraph {
+function buildGraphFromWays(rawNodes: { [id: string]: RawNode }, rawWays: Array<any>): App.OSMGraph {
   const nodes: Record<string, App.MapNode> = {};
   const edges: Record<string, App.OSMEdge> = {};
   // 同じ 2 ノード間のエッジ (多重辺) を 1 本にまとめるための索引 ("小さいID|大きいID" -> edgeId)
@@ -154,6 +158,9 @@ function buildGraphFromWays(rawNodes: { [id: string]: { lat: number, lng: number
         coordinate: { lat: rawNodes[rawId].lat, lng: rawNodes[rawId].lng },
         edges: [],
       };
+      // 信号・一時停止 (無いノードには項目を作らない)
+      const control = rawNodes[rawId].control;
+      if (control) nodes[rawId].control = control;
     }
     return nodes[rawId];
   };
