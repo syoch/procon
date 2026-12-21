@@ -46,8 +46,13 @@ vi.mock("../../src/lib/intersection_view", async (importOriginal) => {
 });
 
 import { doPathFind } from "../../src/routes/api/path-find/pathFind";
+import { profileSchema } from "../../src/routes/api/path-find/query";
+import { MODE_PROFILES } from "../../src/routes/api/path-find/mode_profiles";
 import { RequestContext } from "../../src/lib/tracing/requestContext";
 import { coordinateToMesh } from "../../src/lib/plateau";
+
+const { name: _name, defaultParameters: _defaultParameters, ...carProfileInput } = MODE_PROFILES.car;
+const CAR_PROFILE = profileSchema.parse(carProfileInput);
 
 // intersection_view.ts の toXY と同じ近似で、メートルを度に直す
 const EARTH_RADIUS_M = 6371008.8;
@@ -104,7 +109,7 @@ test("探索をやり直しても、交差点の見通しは view_score に 1 �
   const ctx = new RequestContext(new Date(), "POST", "http://localhost/api/path-find");
   const parameters = { lambda: 1, mix_score_weight: 0.3, view_score_weight: 0.2, width_score_weight: 0.5 };
 
-  const result = await doPathFind(ctx, at(-80, 0), at(3480, 0), parameters, [], "car");
+  const result = await doPathFind(ctx, { begin: at(-80, 0), end: at(3480, 0), parameters, profile: CAR_PROFILE });
   expect(result.found).toBe(true);
 
   // 経路の周りのタイルを足して、少なくとも 2 回探索している

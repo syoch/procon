@@ -35,7 +35,8 @@ vi.mock("../../src/lib/plateau/plateau-fetcher", () => ({ fetchPlateauMesh: vi.f
 import { doPathFind, MAX_SNAP_DISTANCE_M } from "../../src/routes/api/path-find/pathFind";
 import { getBoundaryBox } from "../../src/lib/osm/path-boundary";
 import { tilesAlongPath, tilesForBoundary } from "../../src/lib/gsi";
-import { MODE_PROFILES } from "../../src/lib/mode_profiles";
+import { MODE_PROFILES } from "../../src/routes/api/path-find/mode_profiles";
+import { profileSchema } from "../../src/routes/api/path-find/query";
 import type { GsiRoadSegment } from "../../src/lib/gsi/parse";
 import { coordinateToMesh, VIEW_HEIGHT_M, type PlateauObstacleMap } from "../../src/lib/plateau";
 import { RequestContext } from "$lib/tracing/requestContext";
@@ -44,6 +45,15 @@ import { getCrossingRoadName } from "../../src/routes/api/path-find/infoGraph";
 const CELL = 0.015625;
 const node = (id: number, lat: number, lon: number): App.OSMRawNode => ({ type: "node", id, lat, lon });
 const car = MODE_PROFILES.car.defaultParameters;
+
+function parsedProfile(mode: keyof typeof MODE_PROFILES) {
+  const { name: _name, defaultParameters: _defaultParameters, ...profileInput } = MODE_PROFILES[mode];
+  return profileSchema.parse(profileInput);
+}
+const carProfile = parsedProfile("car");
+const bicycleProfile = parsedProfile("bicycle");
+const walkProfile = parsedProfile("walk");
+const truckProfile = parsedProfile("truck");
 
 describe("getBoundaryBox", () => {
   test("始点・終点を含む格子の周りに 1 マス分の余白を足す", () => {
@@ -71,7 +81,7 @@ describe("doPathFind: 到達できない場合のエラー", () => {
 
   test("道のすぐ近くなら経路が出て、吸着のずれも返す", async () => {
     mapData = baseMap();
-    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { lat: 0.0001, lng: 0.001 }, { lat: 0.0001, lng: 0.009 }, car, [], "car");
+    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: { lat: 0.0001, lng: 0.001 }, end: { lat: 0.0001, lng: 0.009 }, parameters: car, profile: carProfile });
     if (!res.found) throw new Error(res.message);
     expect(res.coords.length).toBeGreaterThan(0);
     expect(res.snapDistance.begin).toBeLessThan(20);
@@ -81,13 +91,13 @@ describe("doPathFind: 到達できない場合のエラー", () => {
   test("目的地が道路網から切り離された道の上なら、遠くの道に黙って吸着せず「到達できない」を返す", async () => {
     mapData = baseMap();
     // 終点は孤立した道 (lat 0.009) の上。最大の道路網 (lat 0) までは約 1km
-    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { lat: 0, lng: 0.001 }, { lat: 0.009, lng: 0.005 }, car, [], "car");
+    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: { lat: 0, lng: 0.001 }, end: { lat: 0.009, lng: 0.005 }, parameters: car, profile: carProfile });
     expect(res).toMatchObject({ found: false, reason: "END_UNREACHABLE" });
   });
 
   test(`出発地の ${MAX_SNAP_DISTANCE_M}m 以内に通れる道が無ければ「到達できない」を返す`, async () => {
     mapData = baseMap();
-    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { lat: -0.005, lng: 0.005 }, { lat: 0, lng: 0.009 }, car, [], "car");
+    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: { lat: -0.005, lng: 0.005 }, end: { lat: 0, lng: 0.009 }, parameters: car, profile: carProfile });
     expect(res).toMatchObject({ found: false, reason: "BEGIN_UNREACHABLE" });
   });
 
@@ -99,7 +109,7 @@ describe("doPathFind: 到達できない場合のエラー", () => {
       ],
     };
     // 一方通行 (西 → 東) を東から西へ向かう
-    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { lat: 0, lng: 0.009 }, { lat: 0, lng: 0.001 }, car, [], "car");
+    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: { lat: 0, lng: 0.009 }, end: { lat: 0, lng: 0.001 }, parameters: car, profile: carProfile });
     expect(res).toMatchObject({ found: false, reason: "NO_ROUTE" });
   });
 
@@ -111,8 +121,8 @@ describe("doPathFind: 到達できない場合のエラー", () => {
       ],
     };
     const bicycle = MODE_PROFILES.bicycle.defaultParameters;
-    expect(await doPathFind(new RequestContext(new Date(), "POST", "/test"), { lat: 0, lng: 0.009 }, { lat: 0, lng: 0.001 }, bicycle, [], "bicycle")).toMatchObject({ found: true });
-    expect(await doPathFind(new RequestContext(new Date(), "POST", "/test"), { lat: 0, lng: 0.009 }, { lat: 0, lng: 0.001 }, car, [], "car")).toMatchObject({ found: false });
+    expect(await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: { lat: 0, lng: 0.009 }, end: { lat: 0, lng: 0.001 }, parameters: bicycle, profile: bicycleProfile })).toMatchObject({ found: true });
+    expect(await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: { lat: 0, lng: 0.009 }, end: { lat: 0, lng: 0.001 }, parameters: car, profile: carProfile })).toMatchObject({ found: false });
   });
 
   test("車は舗装された track の先にある目的地 (展望台など) にも行ける", async () => {
@@ -123,7 +133,7 @@ describe("doPathFind: 到達できない場合のエラー", () => {
         node(1, 0, 0), node(2, 0, 0.005), node(3, 0.004, 0.009),
       ],
     };
-    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { lat: 0, lng: 0.001 }, { lat: 0.004, lng: 0.009 }, car, [], "car");
+    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: { lat: 0, lng: 0.001 }, end: { lat: 0.004, lng: 0.009 }, parameters: car, profile: carProfile });
     expect(res).toMatchObject({ found: true });
   });
 
@@ -141,8 +151,8 @@ describe("doPathFind: 到達できない場合のエラー", () => {
     const maxLat = (res: Awaited<ReturnType<typeof doPathFind>>) =>
       res.found ? Math.max(...res.coords.map((c) => c.lat)) : NaN;
     const begin = { lat: 0, lng: -0.0015 }, end = { lat: 0, lng: 0.0115 };
-    expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, car, [], "car"))).toBeGreaterThan(0.0019);
-    expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, MODE_PROFILES.walk.defaultParameters, [], "walk"))).toBeLessThan(0.0001);
+    expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: begin, end: end, parameters: car, profile: carProfile }))).toBeGreaterThan(0.0019);
+    expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: begin, end: end, parameters: MODE_PROFILES.walk.defaultParameters, profile: walkProfile }))).toBeLessThan(0.0001);
   });
 
   describe("国土地理院の幅員", () => {
@@ -166,25 +176,25 @@ describe("doPathFind: 到達できない場合のエラー", () => {
       mapData = twoRoads();
       // 直進の residential は 3m-5.5m (代表値 4m)
       gsiSegments = [{ begin: { lat: 0, lng: 0 }, end: { lat: 0, lng: 0.01 }, width: 4 }];
-      expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, truck, [], "truck"))).toBeGreaterThan(0.0029);
-      expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, car, [], "car"))).toBeLessThan(0.0001);
+      expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: begin, end: end, parameters: truck, profile: truckProfile }))).toBeGreaterThan(0.0029);
+      expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: begin, end: end, parameters: car, profile: carProfile }))).toBeLessThan(0.0001);
     });
 
     test("幅が十分なら大型トラックも通る", async () => {
       mapData = twoRoads();
       gsiSegments = [{ begin: { lat: 0, lng: 0 }, end: { lat: 0, lng: 0.01 }, width: 8 }];
-      expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, truck, [], "truck"))).toBeLessThan(0.0001);
+      expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: begin, end: end, parameters: truck, profile: truckProfile }))).toBeLessThan(0.0001);
     });
 
     test("幅員の網羅率を応答に含める (国土地理院のデータが無ければ 0)", async () => {
       mapData = twoRoads();
       gsiSegments = [{ begin: { lat: 0, lng: 0 }, end: { lat: 0, lng: 0.01 }, width: 8 }];
-      const withGsi = await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, truck, [], "truck");
+      const withGsi = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: begin, end: end, parameters: truck, profile: truckProfile });
       expect(withGsi.found && withGsi.widthCoverage.known).toBe(1);
       expect(withGsi.found && withGsi.widthCoverage.ratio).toBeGreaterThan(0);
 
       gsiSegments = [];
-      const withoutGsi = await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, truck, [], "truck");
+      const withoutGsi = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: begin, end: end, parameters: truck, profile: truckProfile });
       expect(withoutGsi.found && withoutGsi.widthCoverage.ratio).toBe(0);
     });
 
@@ -200,7 +210,7 @@ describe("doPathFind: 到達できない場合のエラー", () => {
         ],
       };
       gsiSegments = [{ begin: { lat: 0, lng: 0 }, end: { lat: 0, lng: 0.01 }, width: 8 }];
-      expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, car, [], "car"))).toBeLessThan(0.0001);
+      expect(maxLat(await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: begin, end: end, parameters: car, profile: carProfile }))).toBeLessThan(0.0001);
       gsiSegments = [];
     });
   });
@@ -220,7 +230,7 @@ describe("doPathFind: 国土地理院のタイルは経路の周りだけ使う"
     mapData = longRoad();
     gsiSegments = [];
     requestedTiles = [];
-    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, car, [], "car");
+    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: begin, end: end, parameters: car, profile: carProfile });
     expect(res.found).toBe(true);
     expect(requestedTiles).toHaveLength(2);
 
@@ -237,7 +247,7 @@ describe("doPathFind: 国土地理院のタイルは経路の周りだけ使う"
     mapData = longRoad();
     gsiSegments = [];
     requestedTiles = [];
-    await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, car, [], "car");
+    await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: begin, end: end, parameters: car, profile: carProfile });
     const all = tilesForBoundary(getBoundaryBox(begin, end));
     expect(requestedTiles[requestedTiles.length - 1].length).toBeLessThan(all.length);
   });
@@ -257,14 +267,12 @@ describe("doPathFind: PLATEAU のメッシュは経路が通るものだけ使�
     mapData = longRoad();
     gsiSegments = [];
     requestedMeshes = [];
-    const res = await doPathFind(
-      new RequestContext(new Date(), "POST", "/test"),
+    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), {
       begin,
       end,
-      car,
-      [],
-      "car"
-    );
+      parameters: car,
+      profile: carProfile,
+    });
     expect(res.found).toBe(true);
     console.log(requestedMeshes)
     expect(requestedMeshes.length).toBeGreaterThanOrEqual(2);
@@ -290,18 +298,20 @@ describe("doPathFind: 所要時間", () => {
   test("mode 指定時は想定速度から所要時間 [秒] を返す", async () => {
     mapData = road();
     gsiSegments = [];
-    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, car, [], "car");
+    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin: begin, end: end, parameters: car, profile: carProfile });
     expect(res.found).toBe(true);
     if (!res.found) return;
     // 約 1112m を 30 km/h で約 133 秒
     expect(res.totalTime).toBeGreaterThan(125);
     expect(res.totalTime).toBeLessThan(140);
   });
-  test("mode なし (従来の形式) は null", async () => {
+  test("従来の wayHighway 形式は廃止され、profile 指定時は所要時間が返る", async () => {
+    // 旧形式 (wayHighway のみ) では profile が無く所要時間は null だった。
+    // 新 API では profile が必須なので、常に所要時間が計算される。
     mapData = road();
     gsiSegments = [];
-    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), begin, end, car, ["residential"]);
-    expect(res.found && res.totalTime).toBeNull();
+    const res = await doPathFind(new RequestContext(new Date(), "POST", "/test"), { begin, end, parameters: car, profile: carProfile });
+    expect(res.found && typeof res.totalTime).toBe("number");
   });
 });
 describe('getCrossingRoadName', () => {

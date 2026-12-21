@@ -1,11 +1,12 @@
 import { CalculateCost } from "../../../lib/cost_calculator";
 import { canTraverseBackward, canTraverseForward } from "../../../lib/utils/direction";
 import { distanceOf } from "../../../lib/utils/haversine";
-import { isKnownWidth, type RoadWidthLimit } from "../../../lib/road_width";
-import type { ScoringProfile } from "../../../lib/mode_scoring";
+import { isKnownWidth } from "../../../lib/road_width";
 import { travelTimeFactor, type SpeedProfile } from "./travel_speed";
 import { PriorityQueue } from "../../../lib/utils/priorityQueue";
-import { DEFAULT_TURN_PENALTY_SECONDS, secondsToCost, type TurnPenaltySeconds } from "../../../lib/turn";
+import { DEFAULT_TURN_PENALTY_SECONDS, secondsToCost } from "../../../lib/turn";
+import type { paramsSchema, profileSchema } from "./query";
+import type z from "zod";
 
 /**
  * エッジの長さ [m]。highwayCostFactor を指定した場合は、幅が分からない区間に highway 種別の倍率を掛けた「実質的な長さ」を返す
@@ -28,7 +29,11 @@ function calculateEdgeLength(edge: App.ComputedEdge, highwayCostFactor?: Readonl
  */
 export const INTERSECTION_BASE_COST = 10;
 
-export function calculateEdgeCost(edge: App.ComputedEdge | App.MapVCrossEdge, params: App.SearchParameters, options: PathFindOptions = {}): number {
+export function calculateEdgeCost(
+  edge: App.ComputedEdge | App.MapVCrossEdge,
+  params: App.SearchParameters,
+  profile: z.input<typeof profileSchema>,
+): number {
   // λ = 0 (速さ⇔安全のスライダーが速さの端) は、純粋に距離だけで比べる (最短距離の経路)。
   // 時間換算・道の種類の倍率・交差点のコスト (見通し・曲がりの罰) はすべて使わない
   if (params.lambda <= 0) {
@@ -40,15 +45,15 @@ export function calculateEdgeCost(edge: App.ComputedEdge | App.MapVCrossEdge, pa
     // - 見通し (PLATEAU): 安全の問題なので、λ (速さ⇔安全) で強さを変える
     // - 曲がり方の罰: 右折待ちなど時間がかかることでもあるので、λ によらず足す
     const visibilityCost = INTERSECTION_BASE_COST * (1 + params.lambda * (1 - edge.view_score));
-    const penalties = options.turnPenaltySeconds ?? DEFAULT_TURN_PENALTY_SECONDS;
-    const turnCost = secondsToCost(penalties[edge.turn ?? "straight"], options.speed);
+    const penalties = profile.turnPenaltySeconds ?? DEFAULT_TURN_PENALTY_SECONDS;
+    const turnCost = secondsToCost(penalties[edge.turn ?? "straight"], profile.speed);
     return visibilityCost + turnCost;
   }
 
   let view_score = edge.view_score;
   let width_score = edge.width_score;
   let mix_score = edge.mix_score;
-  let distance = calculateEdgeLength(edge, options.highwayCostFactor, options.speed);
+  let distance = calculateEdgeLength(edge, profile.highwayCostFactors, profile.speed);
 
   const lambda = params.lambda;
   const a1 = params.view_score_weight;
@@ -68,32 +73,7 @@ export function calculateEdgeCost(edge: App.ComputedEdge | App.MapVCrossEdge, pa
   return cost;
 }
 
-/** 探索のオプション */
-export type PathFindOptions = {
-  /** 一方通行を無視する (徒歩モード用) */
-  ignoreOneway?: boolean;
-  /**
-   * highway 種別ごとのコストの倍率 (例: 車モードの track は 2 倍)。幅が分からない区間にだけ掛ける。
-   * 通れるが、なるべく避けたい道 (抜け道には使わず、そこしか道が無いときだけ通る) に使う
-   */
-  highwayCostFactor?: Readonly<Record<string, number>>;
-  /** 移動モードごとのスコアの定義 (mode_scoring.ts)。省略時は全モード共通の計算 */
-  scoring?: ScoringProfile;
-  /**
-   * 想定速度 (travel_speed.ts)。車系モードを指定すると、距離の代わりに所要時間でコストを測る。
-   * 省略時と速度一定のモード (徒歩・自転車) は距離のまま
-   */
-  speed?: SpeedProfile;
-  /**
-   * 通れる道の幅の下限 [m] (mode_profiles の minRoadWidth)。
-   * 幅が既知の区間の最小値が下限未満の辺は通らない。幅が分からない辺は通れるものとして扱う。
-   */
-  minRoadWidth?: RoadWidthLimit;
-  /** 交差点での曲がり方ごとの罰 [秒] (turn.ts)。省略時は DEFAULT_TURN_PENALTY_SECONDS */
-  turnPenaltySeconds?: TurnPenaltySeconds;
-};
-
-function traversable(edge: App.SearchGraph["edges"][string], node: App.NodeId, options: PathFindOptions = {}) {
+function traversable(edge: App.SearchGraph["edges"][string], node: App.NodeId, options: z.input<typeof profileSchema>) {
   if (options.ignoreOneway) {
     return edge.begin === node || edge.end === node;
   }
@@ -103,12 +83,16 @@ function traversable(edge: App.SearchGraph["edges"][string], node: App.NodeId, o
   );
 }
 
-function getComputedNode(graph: App.SearchGraph, edge: App.SearchGraph["edges"][string], scoring?: ScoringProfile) {
+function getComputedNode(
+  graph: App.SearchGraph,
+  edge: App.SearchGraph["edges"][string],
+  profile: z.infer<typeof profileSchema>
+) {
   // 隣接エッジについて、 FoldedEdge の場合コスト計算を行う。
   // それ以外のエッジはそのまま使用する。
 
   if (edge.type === "FoldedEdge") {
-    let new_edge = CalculateCost(edge, scoring);
+    let new_edge = CalculateCost(edge, profile);
     if (new_edge instanceof Error) {
       throw new Error(`Error calculating cost for edge ${edge.id}: ${new_edge.message}`);
     }
@@ -128,8 +112,13 @@ function getComputedNode(graph: App.SearchGraph, edge: App.SearchGraph["edges"][
  * @returns 経路の辺リスト
  * @detail 単純な priority queue, dijkstra での探索を行う。
  */
-export function pathFind(graph: App.SearchGraph, params: App.SearchParameters, begin: App.NodeId[], endNodes: App.NodeId[], options: PathFindOptions = {}): App.EdgeId[] {
-
+export function pathFind(
+  graph: App.SearchGraph,
+  begin: App.NodeId[],
+  endNodes: App.NodeId[],
+  params: z.infer<typeof paramsSchema>,
+  options: z.infer<typeof profileSchema>
+): App.EdgeId[] {
   if (begin.length === 0 || endNodes.length === 0) {
     return [];
   }
@@ -183,11 +172,11 @@ export function pathFind(graph: App.SearchGraph, params: App.SearchParameters, b
       }
 
       const nextNodeId = edge.begin === currentNodeId ? edge.end : edge.begin;
-      const computedEdge = getComputedNode(graph, edge, options.scoring);
+      const computedEdge = getComputedNode(graph, edge, options);
 
       // 幅の下限より狭い既知の区間を含む辺は通らない (変換時に記録した最小幅で判定する)
-      if (options.minRoadWidth && computedEdge.type === "ComputedEdge" && computedEdge.min_known_width !== null) {
-        const required = computedEdge.direction === "both" ? options.minRoadWidth.twoWay : options.minRoadWidth.oneWay;
+      if (options.minRoadWidthLimit && computedEdge.type === "ComputedEdge" && computedEdge.min_known_width !== null) {
+        const required = computedEdge.direction === "both" ? options.minRoadWidthLimit.twoWay : options.minRoadWidthLimit.oneWay;
         if (computedEdge.min_known_width < required) continue;
       }
 

@@ -10,7 +10,7 @@
 	import type { WidthCoverage } from "$lib/road_width";
 	import { sliderToLambda } from "$lib/speed_safety";
 	import { createLatestGuard } from "$lib/utils/latest";
-	import { MODE_IDS, MODE_PROFILES } from "$lib/mode_profiles";
+	import { MODE_IDS, MODE_PROFILES } from "./api/path-find/mode_profiles";
 	import { debounce } from "$lib/utils/debounce";
 	import { MainAppContext, type ParameterVariant } from "$lib/app_state.svelte";
 

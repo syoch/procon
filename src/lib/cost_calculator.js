@@ -3,14 +3,10 @@ import { scoreMix, scoreWidth } from "./mode_scoring";
 /**
  * @brief コスト計算を行う
  * @param {App.FoldedEdge} folded_edge
- * @param {import("./mode_scoring").ScoringProfile} [scoring] 移動モードごとのスコアの定義 (省略時は全モード共通の計算)
+ * @param {import("zod").z.infer<typeof import("../routes/api/path-find/query").profileSchema>} [scoring] 移動モードごとのスコアの定義 (省略時は全モード共通の計算)
  * @returns {App.ComputedEdge | Error} //コスト計算後のエッジ
  */
 export function CalculateCost(folded_edge, scoring) {
-  let widthScore = 0; // 幅員スコア
-  let mixScore = 0; // 混在スコア(歩行者と自転車の混在度)
-  let viewScore = 0; // 視界スコア
-
   if (folded_edge.type === "FoldedEdge") {
     /** @type {App.Segment[]} */
     const segments = folded_edge.segments || [];
@@ -36,14 +32,16 @@ export function CalculateCost(folded_edge, scoring) {
     // --- 2. 代表値・平均値を使った各種スコアの計算 ---
     /* 振幅スコアの計算 */
     // モードごとの定義があり、幅が分かる場合はそちらを使う (mode_scoring.ts)
-    widthScore = scoreWidth(scoring, averageWidth) ?? calculateWidthScore(averageWidth, primaryHighway);
+    const widthFromProfile = scoring === undefined ? undefined : scoreWidth(scoring, averageWidth);
+    const widthScore = widthFromProfile ?? calculateWidthScore(averageWidth, primaryHighway);
 
     /* 混在スコアの計算 */
     // モードごとの定義があり、幅が分かるか歩道タグが無い場合はそちらを使う (mode_scoring.ts)
-    mixScore = scoreMix(scoring, primarySidewalk, primaryHighway, averageWidth) ?? calculateMixScore(primarySidewalk, primaryHighway);
+    const mixFromProfile = scoring === undefined ? undefined : scoreMix(scoring, primarySidewalk, primaryHighway, averageWidth);
+    const mixScore = mixFromProfile ?? calculateMixScore(primarySidewalk, primaryHighway);
 
     /* 視界スコアの計算 */
-    viewScore = calculateViewScore(folded_edge,primaryHighway);
+    const viewScore = calculateViewScore(folded_edge, primaryHighway);
 
     /* 計算結果を表示 */
     /* console.log("scores",{
@@ -54,7 +52,7 @@ export function CalculateCost(folded_edge, scoring) {
     }); */
     /*folded_edgeの表示*/
     /* console.log("FoldedEdge", {
-      id: folded_edge.id, 
+      id: folded_edge.id,
       begin: folded_edge.begin,
       end: folded_edge.end,
       first_segments_begin: folded_edge.segments[0].begin_coordinate,
@@ -69,8 +67,8 @@ export function CalculateCost(folded_edge, scoring) {
     const computedEdge = {
       type: "ComputedEdge",
       id: folded_edge.id,
-			begin: folded_edge.begin,
-			end: folded_edge.end,
+      begin: folded_edge.begin,
+      end: folded_edge.end,
       width_score: widthScore,
       view_score: viewScore,
       mix_score: mixScore,
@@ -85,8 +83,8 @@ export function CalculateCost(folded_edge, scoring) {
     console.log("ComputedEdge", {
     type: computedEdge.type,
           id: computedEdge.id,
-			begin: computedEdge.begin,
-			end: computedEdge.end,
+      begin: computedEdge.begin,
+      end: computedEdge.end,
     width_score: computedEdge.width_score,
     mix_score: computedEdge.mix_score,
     view_score: computedEdge.view_score,
@@ -320,8 +318,8 @@ function pointAlong({ points, cum }, s) {
  * @param {string | undefined} primary_highway
  * @returns {number}
  */
-function calculateViewScore(folded_edge,primary_highway) {
-  if(folded_edge.segments.length < 2){
+function calculateViewScore(folded_edge, primary_highway) {
+  if (folded_edge.segments.length < 2) {
     /* console.log("folded_edgeのセグメントが1つしかないため、視界スコアを最大値に設定します。"); */
     return 1.0; // 直線道路の場合は視界スコアを最大値に設定
   }
@@ -333,8 +331,8 @@ function calculateViewScore(folded_edge,primary_highway) {
   }
 
   const scores = [];
-  for(let i=0;i<folded_edge.segments.length-1;i++){
-    let vec1x,vec1y,vec2x,vec2y;
+  for (let i = 0; i < folded_edge.segments.length - 1; i++) {
+    let vec1x, vec1y, vec2x, vec2y;
 
     const firstSeg = folded_edge.segments[i];
 
@@ -348,7 +346,7 @@ function calculateViewScore(folded_edge,primary_highway) {
     vec1y = backPoint.y - joint.y;
     vec2x = aheadPoint.x - joint.x;
     vec2y = aheadPoint.y - joint.y;
- // --- 2. 高速内積計算（関数呼び出しオーバーヘッドの削減） ---
+    // --- 2. 高速内積計算（関数呼び出しオーバーヘッドの削減） ---
     const dot = vec1x * vec2x + vec1y * vec2y;
     const mag1 = Math.sqrt(vec1x * vec1x + vec1y * vec1y);
     const mag2 = Math.sqrt(vec2x * vec2x + vec2y * vec2y);
@@ -381,7 +379,7 @@ function calculateViewScore(folded_edge,primary_highway) {
   // 配列の中から最小値（一番低いスコア＝一番急なカーブ）を取得
   const minScore = Math.min(...scores);
 
-  const score=(minScore+aveScore)/2
+  const score = (minScore + aveScore) / 2
 
   return score; //後に日本の道路設計基準よりスコア調整する予定
 }
@@ -400,66 +398,66 @@ function calculateViewScore(folded_edge,primary_highway) {
  * @param {string | undefined} primary_highway
  * @returns {number}
  */
-function curvature_ratio(curv, highway,primary_highway) {
-  let standard_curv=0;
+function curvature_ratio(curv, highway, primary_highway) {
+  let standard_curv = 0;
 
   switch (highway) {
     case "motorway":
-       standard_curv=1/570; // 高速道路(歩行者・自転車禁止)
-        break;
-      case "trunk":
-      standard_curv=1/120; // 一般国道 (日本の OSM の trunk)。設計速度 60km/h 相当
+      standard_curv = 1 / 570; // 高速道路(歩行者・自転車禁止)
+      break;
+    case "trunk":
+      standard_curv = 1 / 120; // 一般国道 (日本の OSM の trunk)。設計速度 60km/h 相当
       break;
     case "primary":
-      standard_curv=1/120; // 主要地方道。設計速度 60km/h 相当
+      standard_curv = 1 / 120; // 主要地方道。設計速度 60km/h 相当
       break;
     case "secondary":
-      standard_curv=1/80; // 一般の県道。設計速度 50km/h 相当
+      standard_curv = 1 / 80; // 一般の県道。設計速度 50km/h 相当
       break;
     case "tertiary":
-      standard_curv=1/80;
+      standard_curv = 1 / 80;
       break;
     case "unclassified":
-      standard_curv=1/50;
+      standard_curv = 1 / 50;
       break;
     case "residential":
     case "service":
     case "track":
-      standard_curv=1/30;
+      standard_curv = 1 / 30;
       break;
     default:
       switch (primary_highway) {
         case "motorway":
-          standard_curv=1/570; // 高速道路(歩行者・自転車禁止)
+          standard_curv = 1 / 570; // 高速道路(歩行者・自転車禁止)
           break;
         case "trunk":
-          standard_curv=1/120; // 一般国道 (日本の OSM の trunk)。設計速度 60km/h 相当
+          standard_curv = 1 / 120; // 一般国道 (日本の OSM の trunk)。設計速度 60km/h 相当
           break;
         case "primary":
-          standard_curv=1/120; // 主要地方道。設計速度 60km/h 相当
+          standard_curv = 1 / 120; // 主要地方道。設計速度 60km/h 相当
           break;
         case "secondary":
-          standard_curv=1/80; // 一般の県道。設計速度 50km/h 相当
+          standard_curv = 1 / 80; // 一般の県道。設計速度 50km/h 相当
           break;
         case "tertiary":
-          standard_curv=1/80;
+          standard_curv = 1 / 80;
           break;
         case "unclassified":
-          standard_curv=1/50;
+          standard_curv = 1 / 50;
           break;
         case "residential":
         case "service":
         case "track":
-          standard_curv=1/30;
+          standard_curv = 1 / 30;
           break;
         default:
-          standard_curv = 1/30; //safe fallback (ゼロ除算防止)
+          standard_curv = 1 / 30; //safe fallback (ゼロ除算防止)
           break;
-        }
       }
+  }
   // 基準の半径以上のカーブは満点。基準よりきついカーブだけ、半径の比 (R / 基準の半径) で減点する
   // (曲率は 1/R なので、R / 基準の半径 = 基準の曲率 / 曲率)
   if (curv <= 0) return 1.0;
-  const score=standard_curv/curv;
+  const score = standard_curv / curv;
   return Math.min(1.0, Math.max(0.0, score));
 }
