@@ -20,6 +20,7 @@ export function CalculateCost(folded_edge, scoring) {
     const primarySidewalk = getMostFrequentAttribute(segments, "sidewalk");
     const averageWidth = calculateAverageWidth(segments);
     const minKnownWidth = calculateMinWidth(segments);
+    const minKnownLanes = calculateMinLanes(segments);
 
     /* 集計結果の表示 */
     /*
@@ -35,8 +36,13 @@ export function CalculateCost(folded_edge, scoring) {
 
     // --- 2. 代表値・平均値を使った各種スコアの計算 ---
     /* 振幅スコアの計算 */
-    // モードごとの定義があり、幅が分かる場合はそちらを使う (mode_scoring.ts)
-    widthScore = scoreWidth(scoring, averageWidth) ?? calculateWidthScore(averageWidth, primaryHighway);
+    // 「対向車とすれ違えるか」で決める (mode_scoring.ts)。2 車線以上の道は満点、一方通行の道は 1 台通れる幅で決める。
+    // 決められない (幅も車線数も分からない) 場合は highway 種別から推定する
+    widthScore =
+      scoreWidth(scoring, averageWidth, {
+        lanes: minKnownLanes ?? undefined,
+        oneWay: folded_edge.direction !== "both",
+      }) ?? calculateWidthScore(averageWidth, primaryHighway);
 
     /* 混在スコアの計算 */
     // モードごとの定義があり、幅が分かるか歩道タグが無い場合はそちらを使う (mode_scoring.ts)
@@ -167,6 +173,21 @@ function calculateMinWidth(segments) {
     }
   }
 
+  return min;
+}
+
+/**
+ * 区間の中で分かっている車線数 (lanes タグ) のうち、最も少ない値 (すれ違えるかは一番狭い所で決まるため)
+ * @param {App.Segment[]} segments
+ * @returns {number | null} 分かる区間が無ければ null
+ */
+function calculateMinLanes(segments) {
+  let min = null;
+  for (const seg of segments) {
+    if (typeof seg.lanes === "number" && Number.isFinite(seg.lanes) && seg.lanes > 0) {
+      min = min === null ? seg.lanes : Math.min(min, seg.lanes);
+    }
+  }
   return min;
 }
 
