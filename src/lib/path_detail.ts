@@ -30,6 +30,10 @@ export type PathEdgeRow = {
   "視界(カーブ)": number | null;
   /** 交差点での曲がり方と角度 (左が正、右が負) */
   曲がり方: string | null;
+  /** 交差点に信号があるか */
+  信号: string | null;
+  /** 入る道に一時停止があるか */
+  一時停止: string | null;
   "視界(PLATEAU)": number | null;
   "視界(合計)": number | null;
   /** 探索で使ったこの辺のコスト (path_finder.ts の calculateEdgeCost) */
@@ -41,7 +45,7 @@ type OptionalEdgeColumns = Omit<PathEdgeRow, "順" | "辺ID" | "種類" | "経�
 
 const EMPTY_EDGE_COLUMNS: OptionalEdgeColumns = {
   種別: null, "長さ[m]": null, "幅[m]": null, 幅判明: null, 歩道: null,
-  幅員: null, 混在: null, "視界(カーブ)": null, 曲がり方: null, "視界(PLATEAU)": null, "視界(合計)": null, コスト: null,
+  幅員: null, 混在: null, "視界(カーブ)": null, 曲がり方: null, 信号: null, 一時停止: null, "視界(PLATEAU)": null, "視界(合計)": null, コスト: null,
 };
 
 export type PathNodeRow = {
@@ -99,6 +103,8 @@ export function buildPathDetail(
       return {
         順: i + 1, 辺ID: id, 種類: "交差点", 経路: route, ...EMPTY_EDGE_COLUMNS,
         曲がり方: parts ? `${TURN_LABELS[parts.turn]} (${Math.round(parts.turnAngle)}°)` : null,
+        信号: edge.signal ? "あり" : null,
+        一時停止: edge.stop ? "あり" : null,
         "視界(PLATEAU)": parts?.plateau != null ? round(parts.plateau) : null,
         "視界(合計)": round(edge.view_score),
         コスト: round(edgeCost(edge), 1),
@@ -127,9 +133,18 @@ const forDisplay = <T extends object>(rows: T[]) =>
   rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v ?? "-"])));
 
 /** 経路の辺・ノードを表でコンソールに出す */
+/**
+ * コマンドプロンプトの表では出さない列。辺 ID と経路 (ノード ID の組) は長く、表が横に広がりすぎて表示が崩れるため。
+ * /debug/trace の表 (formatPathDetailLines) には、これまでどおり出す
+ */
+const CONSOLE_HIDDEN_EDGE_COLUMNS: ReadonlySet<string> = new Set(["辺ID", "経路"]);
+
 export function logPathDetail(detail: PathDetail): void {
+  const edges = detail.edges.map((row) =>
+    Object.fromEntries(Object.entries(row).filter(([column]) => !CONSOLE_HIDDEN_EDGE_COLUMNS.has(column))),
+  );
   console.info(`経路の辺 (${detail.edges.length} 本、走行順):`);
-  console.table(forDisplay(detail.edges));
+  console.table(forDisplay(edges));
   console.info(`経路のノード (${detail.nodes.length} 個、走行順):`);
   console.table(forDisplay(detail.nodes));
 }

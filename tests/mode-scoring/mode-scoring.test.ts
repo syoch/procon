@@ -18,18 +18,49 @@ function parseModeProfile(id: (typeof MODE_IDS)[number]) {
 const parsedProfiles = Object.fromEntries(
   MODE_IDS.map((id) => [id, parseModeProfile(id)]),
 );
-const { walk, bicycle, car, truck } = parsedProfiles;
+const { walk, bicycle, car, motorcycle, truck } = parsedProfiles;
 
 describe("scoreWidth", () => {
-  test("車は国土地理院の区分の境目 (3m / 5.5m / 13m) で段階的に上がる", () => {
+  test("車は対向車とすれ違える 5.5m (国土地理院の「歩道のある 2 車線」) 以上で満点。多車線でもそれ以上は上げない", () => {
     expect(scoreWidth(car, 2)).toBe(0.1);
     expect(scoreWidth(car, 4)).toBe(0.4);
-    expect(scoreWidth(car, 8)).toBe(0.8);
+    expect(scoreWidth(car, 5.5)).toBe(1.0);
+    expect(scoreWidth(car, 8)).toBe(1.0);
     expect(scoreWidth(car, 15)).toBe(1.0);
   });
-  test("大型トラックは車より厳しい", () => {
+  test("車線数が 2 以上なら、幅にかかわらず、どのモードでも満点", () => {
+    for (const profile of [walk, bicycle, car, motorcycle, truck]) {
+      expect(scoreWidth(profile, 4, { lanes: 2 })).toBe(1.0);
+      expect(scoreWidth(profile, undefined, { lanes: 4 })).toBe(1.0);
+    }
+    // 1 車線なら幅で決める
+    expect(scoreWidth(car, 4, { lanes: 1 })).toBe(0.4);
+  });
+  test("一方通行は対向車が来ないので、1 台通れる幅で決める", () => {
+    expect(scoreWidth(car, 4, { oneWay: true })).toBe(1.0);
+    expect(scoreWidth(car, 2, { oneWay: true })).toBe(0.4);
+    expect(scoreWidth(car, 2, { oneWay: true })!).toBeGreaterThan(scoreWidth(car, 2)!);
+    // 徒歩・自転車は一方通行でも車とすれ違う・追い越されるので同じ
+    expect(scoreWidth(walk, 4, { oneWay: true })).toBe(scoreWidth(walk, 4));
+  });
+  test("バイクは車より狭い道でもすれ違える", () => {
+    expect(scoreWidth(motorcycle, 4)!).toBeGreaterThan(scoreWidth(car, 4)!);
+    expect(scoreWidth(motorcycle, 2)!).toBeGreaterThan(scoreWidth(car, 2)!);
+    expect(scoreWidth(motorcycle, 8)).toBe(1.0);
+  });
+  test("大型トラックは車より厳しく、大型車どうしがすれ違える 6.5m 以上で満点", () => {
     expect(scoreWidth(truck, 4)!).toBeLessThan(scoreWidth(car, 4)!);
-    expect(scoreWidth(truck, 8)!).toBeLessThan(scoreWidth(car, 8)!);
+    expect(scoreWidth(truck, 6)!).toBeLessThan(scoreWidth(car, 6)!);
+    expect(scoreWidth(truck, 6.5)).toBe(1.0);
+    // 国土地理院の 5.5〜13m の区分 (代表値 8.0m) は満点
+    expect(scoreWidth(truck, 8)).toBe(1.0);
+    // 一方通行は 3.5m 以上で満点
+    expect(scoreWidth(truck, 3.2, { oneWay: true })).toBe(0.7);
+    expect(scoreWidth(truck, 4, { oneWay: true })).toBe(1.0);
+  });
+  test("自転車は、車がすぐ横を追い越していく 3〜5.5m が一番低い", () => {
+    expect(scoreWidth(bicycle, 4)!).toBeLessThan(scoreWidth(bicycle, 2)!);
+    expect(scoreWidth(bicycle, 2)!).toBeLessThan(scoreWidth(bicycle, 8)!);
   });
   test("段の並び順に依存しない (昇順で定義しても同じ結果)", () => {
     const ascending = { ...car, widthScoring: [...car.widthScoring].reverse() };
@@ -37,7 +68,7 @@ describe("scoreWidth", () => {
       expect(scoreWidth(ascending, width)).toBe(scoreWidth(car, width));
     }
   });
-  test("幅が分からない場合と、定義が無いモードは従来の計算に任せる (undefined)", () => {
+  test("幅も車線数も分からない場合と、定義が無いモードは従来の計算に任せる (undefined)", () => {
     expect(scoreWidth(car, undefined)).toBeUndefined();
     expect(scoreWidth(car, -1)).toBeUndefined();
     const withoutWidthScoring = { ...car, widthScoring: undefined } as unknown as typeof car;
@@ -95,7 +126,23 @@ describe("CalculateCost", () => {
     const forCar = CalculateCost(edge, car);
     if (common instanceof Error || forCar instanceof Error) throw new Error("unexpected");
     expect(common.width_score).toBe(1.0);
-    expect(forCar.width_score).toBe(0.8);
+    expect(forCar.width_score).toBe(1.0);
+    const narrow = CalculateCost(folded("e", { lat: 0, lng: 0 }, { lat: 0, lng: 0.001 }, "residential", 4), car);
+    if (narrow instanceof Error) throw new Error("unexpected");
+    expect(narrow.width_score).toBe(0.4);
+  });
+  test("区間の lanes タグと一方通行が幅員スコアに効く", () => {
+    const base = folded("e", { lat: 0, lng: 0 }, { lat: 0, lng: 0.001 }, "residential", 4);
+    const twoLanes = { ...base, segments: base.segments.map((s) => ({ ...s, lanes: 2 })) };
+    const oneWay = { ...base, direction: "forward" as const };
+    const scoreOf = (edge: App.FoldedEdge) => {
+      const computed = CalculateCost(edge, car);
+      if (computed instanceof Error) throw new Error("unexpected");
+      return computed.width_score;
+    };
+    expect(scoreOf(base)).toBe(0.4);
+    expect(scoreOf(twoLanes)).toBe(1.0);
+    expect(scoreOf(oneWay)).toBe(1.0);
   });
   test("定義を渡さない場合 (mode なしの API) は従来どおり", () => {
     const edge = folded("e", { lat: 0, lng: 0 }, { lat: 0, lng: 0.001 }, "footway", null);

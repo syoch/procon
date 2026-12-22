@@ -2,14 +2,14 @@
  * 交差点での曲がり方 (直進・道なり・左折・右折・U ターン) の判定と、曲がり方ごとの罰
  *
  * 交差点は進入方向ごとのノードに分かれていて (cross_transform.js)、「どこから入ってどこへ出るか」が
- * 交差点の中の辺 (MapVCrossEdge) 1 本に対応する。その辺に曲がり方を持たせ、探索で罰を足す (path_finder.ts)。
+ * 交差点の中の辺 (MapVCrossEdge) 1 本に対応する。その辺に曲がり方を持たせ、
+ * 利用者が「交差点で曲がる」を避けるよう選んだときに探索で罰を足す (avoid.ts、path_finder.ts)。
  *
  * - 向きは交差点のすぐ隣のノードではなく、道に沿って LEG_SAMPLE_M 先の点で測る
  *   (交差点の近くで道が少し曲がっていても、曲がり方を取り違えないため)
- * - 日本は左側通行なので、右折 (対向車線を横切る) の罰を左折より大きくする
  * - 入る道と出る道が同じ道 (name か ref が同じ) なら、角度があっても「道なり」として罰を付けない
  *   (幹線が交差点で向きを変える所で、毎回曲がったと数えないため)
- * - 罰は「何秒の遠回りに相当するか」で決め、モードの速度で道のコストと同じ単位に直す
+ * - 罰は「何秒の遠回りに相当するか」で決め、secondsToCost でモードの速度を使って道のコストと同じ単位に直す
  */
 
 import { REFERENCE_KMH, type SpeedProfile } from "../routes/api/path-find/travel_speed";
@@ -27,16 +27,16 @@ export const UTURN_MIN_DEG = 150;
 export type TurnPenaltySeconds = Readonly<Record<TurnKind, number>>;
 
 /**
- * 罰の既定値 [秒] (車を想定した仮の値)。
- * 右折は対向車を待って横切る時間、左折は歩行者・自転車の巻き込みに気をつけて減速する時間の目安。
- * U ターンは交差点の中ではふつうしないので、大きくして実質的に避ける
+ * モードごとの罰 (ModeProfile の turnPenaltySeconds) を省略したときの値 [秒]。罰なし。
+ * 曲がるのを避けるかどうかは利用者が「避けたいもの」で選ぶ (avoid.ts)。
+ * モードの罰は、利用者の設定と関係なく常に避けたい曲がり方 (大型トラックの右折など) にだけ使う
  */
 export const DEFAULT_TURN_PENALTY_SECONDS: TurnPenaltySeconds = {
   straight: 0,
   follow: 0,
-  left: 5,
-  right: 15,
-  uturn: 60,
+  left: 0,
+  right: 0,
+  uturn: 0,
 };
 
 /** 曲がり方の表示名 */

@@ -12,6 +12,12 @@ export const paramsSchema = z.object({
   width_score_weight: z.number(),
   // 安全をどれだけ重視するか (0 で最短, 負の値は「危ない道ほど得」になるので許さない)
   lambda: z.number().min(0),
+  // 避けたいもの (交差点で曲がる・信号・一時停止)。true の項目を避ける。省略時はどれも避けない
+  avoid: z.object({
+    turn: z.boolean(),
+    signal: z.boolean(),
+    stop: z.boolean(),
+  }).optional(),
 });
 
 const vehicleSizeSchema = z.object({
@@ -34,6 +40,13 @@ export const scoringSchema = z.strictObject({
     minWidth: z.number(), // 単位は m
     score: z.number(), // 採用するスコア
   })),
+
+  // 一方通行の道の幅員スコア (対向車が来ないので、対面通行より狭くても高い)
+  // 省略時は widthScoring を使う
+  oneWayWidthScoring: z.array(z.object({
+    minWidth: z.number(), // 単位は m
+    score: z.number(), // 採用するスコア
+  })).optional(),
 
   // 幅員から混在スコアを導出するための定義
   // 幅員情報が無い場合は highway 種別から混在スコアを導出する

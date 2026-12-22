@@ -8,10 +8,15 @@
  * 長岡駅→見附駅で同じ経路になった (一致率 1.00。完全に同じ値ではなく、15 種のうち 12 種で値は異なる)。
  * ここではモードごとに次のように分ける。
  *
- * - 幅員スコア: 幅が分かる道 (国土地理院の幅員区分で約 9 割) は実際の幅で決める。
- *   境目は国土地理院の幅員区分 (3m / 5.5m / 13m) と、道路構造令の車線の幅に合わせる
- *   (車線の幅 3.0〜3.25m なので 2 車線で 5.5m 以上、1 車線の道路の車道は標準 4m・やむを得ない場合 3m)。
- *   幅が分からない道は従来どおり highway 種別から推定する
+ * - 幅員スコア: 「対向車と問題なくすれ違えるか」で決める。広ければ広いほど良いのではなく、すれ違える幅があれば満点とする
+ *   (多車線の大通りを、2 車線の道より高くはしない)。
+ *   - 基準は国土地理院の幅員区分の 5.5m。国土地理院は 5.5m 以上を「歩道のある 2 車線の道路」としており、
+ *     道路構造令でも 2 車線は 5.5m 以上 (車線の幅 2.75m 以上 × 2)。幅員区分の境目 (3m / 5.5m / 13m) と同じなので、
+ *     国土地理院の区分しか分からない道 (幅が分かる道の約 9 割) でも、そのまま当てはめられる
+ *   - 車線数 (OSM の lanes タグ) が 2 以上の道は、幅にかかわらず満点 (2 車線あればすれ違える)
+ *   - 一方通行の道は対向車が来ないので、1 台が通れる幅 (oneWayWidthScoreSteps) で決める
+ *   - 何がすれ違うかはモードで違うので、段の値はモードごとに決める (下の各モードの定義)
+ *   幅も車線数も分からない道は従来どおり highway 種別から推定する
  * - 混在スコア: 「何から分かれているのが安全か」をモードごとに変える。
  *   徒歩は車から、自転車は速い車から、車系は歩行者・自転車から分かれているほど高い。
  *   幅が分かる道は「幅員クラス × 歩道の有無」で決める。幅の境目は 3.0m / 5.5m とする
@@ -47,14 +52,35 @@ function matchWidthStep<T extends { minWidth: number }>(steps: readonly T[], wid
   return matched ?? lowest;
 }
 
+/** この車線数 (OSM の lanes タグ) 以上の道は、幅にかかわらず幅員スコアを満点にする (2 車線あれば対向車とすれ違える) */
+export const FULL_SCORE_MIN_LANES = 2;
+
+/** 幅員スコアを求めるときに使う、道の幅以外の情報 */
+export type WidthContext = {
+  /** 車線数 (区間の中で分かっているもののうち最も少ない値。分からなければ undefined) */
+  lanes?: number;
+  /** 一方通行の道か */
+  oneWay?: boolean;
+};
+
 /**
- * 幅員スコアを求める。このモードに定義が無いか、幅が分からない場合は undefined (従来の計算に任せる)
+ * 幅員スコアを求める。決められない場合 (このモードに定義が無く、車線数も 2 未満か不明、または幅が分からない) は undefined
+ * (従来の計算 cost_calculator.js の calculateWidthScore に任せる)
  *
  * @param width 区間の平均の幅 [m] (幅不明なら undefined)
+ * @param context 車線数と一方通行かどうか
  */
-export function scoreWidth(profile: z.infer<typeof profileSchema>, width: number | undefined): number | undefined {
-  if (!profile.widthScoring || !isKnownWidth(width)) return undefined;
-  return matchWidthStep(profile.widthScoring, width)?.score;
+export function scoreWidth(
+  profile: z.infer<typeof profileSchema> | undefined,
+  width: number | undefined,
+  context: WidthContext = {},
+): number | undefined {
+  // 2 車線以上あれば、どのモードでも満点 (幅の値よりも優先する)
+  if (context.lanes !== undefined && context.lanes >= FULL_SCORE_MIN_LANES) return 1.0;
+  if (!profile || !isKnownWidth(width)) return undefined;
+  const steps = (context.oneWay ? profile.oneWayWidthScoring : undefined) ?? profile.widthScoring;
+  if (!steps) return undefined;
+  return matchWidthStep(steps, width)?.score;
 }
 
 /** 歩道タグが歩道の存在を示すか (none / no は歩道なし) */

@@ -13,6 +13,8 @@
 	import VehicleSelect from "./VehicleSelect.svelte";
 	import SearchField from "./SearchField.svelte";
 	import SpeedSafetySlider from "./SpeedSafetySlider.svelte";
+	import AvoidOptions from "./AvoidOptions.svelte";
+	import { AVOID_ITEMS, type Maneuvers } from "$lib/avoid";
 
 	let {
 		onback,
@@ -22,6 +24,7 @@
 		researchWithNewBalance,
 		informationGraph,
 		widthCoverage,
+		maneuvers,
 	}: {
 		onback: (e: MouseEvent) => void;
 		startSearch: (e: MouseEvent) => void;
@@ -30,11 +33,26 @@
 		researchWithNewBalance: () => void;
 		informationGraph: App.InformationGraph | null;
 		widthCoverage?: WidthCoverage;
+		maneuvers?: Maneuvers;
 	} = $props();
 
 	const ctx = MainAppContext.getInstance();
 
 	let showSliders = $state(false);
+
+	/** 「避けたいもの」の欄でチェックされている項目 (value の配列)。アプリの状態 (ctx.state.avoid) から作る */
+	function getAvoidList(): string[] {
+		return AVOID_ITEMS.filter((item) => ctx.state.avoid[item]);
+	}
+	/** 欄でチェックが変わったら状態に書き、検索に渡す (結果画面ではすぐ探し直す) */
+	function setAvoidList(list: string[]) {
+		ctx.state.avoid = {
+			turn: list.includes("turn"),
+			signal: list.includes("signal"),
+			stop: list.includes("stop"),
+		};
+		researchWithNewBalance();
+	}
 </script>
 
 {#snippet scoreSliders()}
@@ -81,7 +99,10 @@
 	</div>
 {/snippet}
 
-<div class="panel">
+<div
+	class="panel"
+	class:panel-scroll={ctx.state.appState === "menu-detail"}
+>
 	<div class="header">
 		<div class="logo" transition:fade={{ duration: 140 }}><WideNaviLogo /></div>
 
@@ -113,6 +134,12 @@
 			<SpeedSafetySlider />
 		</div>
 		{@render scoreSliders()}
+		<div class="avoid-layer" transition:fade={{ duration: 140 }}>
+			<AvoidOptions bind:selected={getAvoidList, setAvoidList} />
+			{#if ctx.searchMode === "truck"}
+				<p class="avoid-note">大型トラックは、この設定と関係なく右折を自動で避けます。</p>
+			{/if}
+		</div>
 	{:else}
 		<div class="item location" style="height: 124px;">
 			<span>始点</span><br />
@@ -145,6 +172,12 @@
 				<span style="white-space: nowrap;">
 					所要時間の目安: {formatDuration(totalTime)}
 					<span class="summary-note">(信号・渋滞を除く)</span>
+				</span>
+			{/if}
+			{#if maneuvers}
+				<br />
+				<span class="summary-note" style="white-space: nowrap;">
+					右左折 {maneuvers.turns} 回 (うち右折 {maneuvers.rightTurns} 回)・信号 {maneuvers.signals} か所・一時停止 {maneuvers.stops} か所
 				</span>
 			{/if}
 			<br />
@@ -193,7 +226,16 @@
 		</div>
 
 		{#if showSliders}
-			{@render scoreSliders()}
+			<!-- スライダーとチェックボックスをまとめて、ホイールでスクロールできる枠に入れる -->
+			<div class="result-adjust">
+				{@render scoreSliders()}
+				<div class="avoid-layer">
+					<AvoidOptions bind:selected={getAvoidList, setAvoidList} />
+					{#if ctx.searchMode === "truck"}
+						<p class="avoid-note">大型トラックは、この設定と関係なく右折を自動で避けます。</p>
+					{/if}
+				</div>
+			</div>
 		{:else if informationGraph && informationGraph.type && informationGraph.type.length > 0}
 			<Navigation
 				begin={ctx.state.begin.query}
@@ -221,6 +263,29 @@
 
 		display: flex;
 		flex-direction: column;
+	}
+
+	/* 検索前の画面は項目が多いので、パネル全体をホイールでスクロールできるようにする。
+	   結果画面は Navigation が自分でスクロールするので対象外 */
+	.panel-scroll {
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
+	}
+
+	.panel-scroll > :global(*) {
+		flex-shrink: 0;
+	}
+
+	.avoid-layer {
+		margin-top: 24px;
+		padding-bottom: 32px;
+	}
+
+	.avoid-note {
+		margin: 12px 0 0;
+		font-size: 12px;
+		color: var(--wn-spinner-gray);
 	}
 
 	.header {
@@ -294,11 +359,20 @@
 	}
 
 	.slider-popover {
-		top: 575px; /* 開閉ボタン (542px) のすぐ下 */
-		max-height: calc(
-			100% - 590px
-		); /* 低い画面では、はみ出さずスクロールにする */
-		overflow-y: auto;
+		flex-shrink: 0;
 		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+	}
+
+	.custom-slider {
+	accent-color: var(--wn-green);
+	}
+
+	/* 結果画面でスコア調整を開いたときの枠。パネルの残りの高さを使い、はみ出す分はスクロールにする */
+	.result-adjust {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
 	}
 </style>

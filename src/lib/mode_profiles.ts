@@ -87,8 +87,7 @@ const MOTOR_SCORING: Pick<
   "mixScoringByWidth" | "mixScoringDefault" | "widthScoring"
 > = {
   widthScoring: [
-    { minWidth: 13, score: 1.0 },
-    { minWidth: 5.5, score: 0.8 },
+    { minWidth: 5.5, score: 1.0 },
     { minWidth: 3, score: 0.4 },
     { minWidth: 0, score: 0.1 },
   ],
@@ -96,9 +95,16 @@ const MOTOR_SCORING: Pick<
 };
 
 const DEFAULT_WIDTH_SCORING: z.input<typeof profileSchema>["widthScoring"] = [
-  { minWidth: 6.0, score: 1.0 },
+  { minWidth: 5.5, score: 1.0 },
   { minWidth: 3.0, score: 0.7 },
   { minWidth: 0.0, score: 0.1 },
+];
+
+/** 自転車: 3〜5.5m が一番危ない (車がすぐ横を追い越す) */
+const BICYCLE_WIDTH_SCORING: z.input<typeof profileSchema>["widthScoring"] = [
+  { minWidth: 5.5, score: 1.0 },
+  { minWidth: 3.0, score: 0.5 },
+  { minWidth: 0.0, score: 0.6 },
 ];
 
 
@@ -159,7 +165,7 @@ export const MODE_PROFILES: Record<
     allowMotorroad: false,
     ignoreOneway: false,
     onewayKeys: ["oneway:bicycle"],
-    widthScoring: DEFAULT_WIDTH_SCORING,
+    widthScoring: BICYCLE_WIDTH_SCORING,
     mixScoringByWidth: BICYCLE_MIX_BY_WIDTH,
     mixScoringByHighway: {
       cycleway: 1.0,
@@ -172,8 +178,6 @@ export const MODE_PROFILES: Record<
     mixScoringDefault: 0.3,
     // 15 km/h (仮の値。出典なし。所要時間の表示だけに使い、経路には影響しない)
     speed: { kind: "constant", kmh: 15 },
-    // 自転車の右折は二段階右折 (道路交通法 第34条第3項) になるので重くする (仮の値)
-    turnPenaltySeconds: { straight: 0, follow: 0, left: 3, right: 15, uturn: 30 },
   },
 
   car: {
@@ -194,6 +198,11 @@ export const MODE_PROFILES: Record<
     // 高速道路の法定速度 100 km/h (一般道路は travel_speed.ts の法定速度)
     speed: { kind: "motor", motorwayKmh: 100 },
     ...MOTOR_SCORING,
+    // 一方通行: 対向車が来ないので、3m 以上 (1 車線の最小) あれば満点
+    oneWayWidthScoring: [
+      { minWidth: 3, score: 1.0 },
+      { minWidth: 0, score: 0.4 },
+    ],
   },
 
   motorcycle: {
@@ -214,7 +223,18 @@ export const MODE_PROFILES: Record<
     sharpTurnMinRadius: 0,
     // 原付は対象外としているので、高速道路は車と同じ 100 km/h
     speed: { kind: "motor", motorwayKmh: 100 },
-    ...MOTOR_SCORING
+    ...MOTOR_SCORING,
+    // バイクは車幅が狭いので、車より狭い道でもすれ違える
+    widthScoring: [
+      { minWidth: 5.5, score: 1.0 },
+      { minWidth: 3, score: 0.7 },
+      { minWidth: 0, score: 0.3 },
+    ],
+    // 一方通行: 3m 未満でもバイク 1 台なら余裕がある
+    oneWayWidthScoring: [
+      { minWidth: 3, score: 1.0 },
+      { minWidth: 0, score: 0.7 },
+    ],
   },
 
   /**
@@ -242,12 +262,18 @@ export const MODE_PROFILES: Record<
     sharpTurnMinRadius: 20,
     // 大型トラックの高速道路の法定速度 90 km/h (2024-04-01 から。トレーラーは 80 km/h のまま)
     speed: { kind: "motor", motorwayKmh: 90 },
-    // 大型車は内輪差が大きく左折の巻き込みに特に注意が要り、右折も時間がかかる (仮の値)
-    turnPenaltySeconds: { straight: 0, follow: 0, left: 10, right: 20, uturn: 120 },
+    // 大型車の右折は、対向車の切れ目を待つ時間が長く、曲がり切るのにも時間がかかるので、
+    // 利用者の設定と関係なく自動で避ける (1 回を 20 秒の遠回りとみなす。仮の値)
+    turnPenaltySeconds: { straight: 0, follow: 0, left: 0, right: 20, uturn: 0 },
     widthScoring: [
-      { minWidth: 13, score: 1.0 },
-      { minWidth: 5.5, score: 0.7 },
+      { minWidth: 6.5, score: 1.0 },
+      { minWidth: 5.5, score: 0.8 },
       { minWidth: 3, score: 0.2 },
+      { minWidth: 0, score: 0.1 },
+    ],
+    oneWayWidthScoring: [
+      { minWidth: 3.5, score: 1.0 },
+      { minWidth: 3, score: 0.7 },
       { minWidth: 0, score: 0.1 },
     ],
     mixScoringByWidth: MOTOR_MIX_BY_WIDTH,

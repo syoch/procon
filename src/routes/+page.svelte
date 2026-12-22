@@ -8,6 +8,7 @@
 	import type { SharpTurn } from "$lib/sharp_turn";
 	import type { PathFindResult } from "$lib/api/path-find";
 	import type { WidthCoverage } from "$lib/road_width";
+	import type { Maneuvers } from "$lib/avoid";
 	import { sliderToLambda } from "$lib/speed_safety";
 	import { createLatestGuard } from "$lib/utils/latest";
 	import { MODE_IDS, MODE_PROFILES } from "$lib/mode_profiles";
@@ -42,6 +43,8 @@
 	let totalTime = $state<number | undefined>(undefined);
 	/** 経路の区間のうち、幅員が分かっている区間の割合 */
 	let widthCoverage = $state<WidthCoverage | undefined>(undefined);
+	/** 経路の中の、交差点で曲がる回数・信号・一時停止の数 */
+	let maneuvers = $state<Maneuvers | undefined>(undefined);
 	/** 手動・自動を問わず検索を実行済みか（$state ではない） */
 	let hasSearched = false;
 	/** 最後に始めた検索の応答だけを画面に反映するための目印（$state ではない） */
@@ -176,6 +179,7 @@
 		totalIntersections = 0;
 		totalTime = undefined;
 		widthCoverage = undefined;
+		maneuvers = undefined;
 		sharpTurns = [];
 		informationGraph = {
 			type: [],
@@ -200,14 +204,15 @@
 				totalSlider === 0 ? 0 : ctx.state.widthScoreWeight / totalSlider,
 		};
 
-		// 送るのは重みの数値だけ (プリセットの表示名などは含めない)
+		// 送るのは重みの数値と「避けたいもの」だけ (プリセットの表示名などは含めない)
 		const { lambda, mix_score_weight, view_score_weight, width_score_weight } =
 			params;
-		const parameters = {
+		const parameters: App.SearchParameters = {
 			lambda,
 			mix_score_weight,
 			view_score_weight,
 			width_score_weight,
+			avoid: { ...ctx.state.avoid },
 		};
 		const mode = parameterVariants[ctx.state.selectedVariantIndex]?.mode ?? "car";
 		const profile = requestProfile(mode);
@@ -249,6 +254,7 @@
 				totalIntersections = resObj.totalIntersections;
 				totalTime = resObj.totalTime ?? undefined;
 				widthCoverage = resObj.widthCoverage;
+				maneuvers = resObj.maneuvers;
 				sharpTurns = resObj.sharpTurns ?? [];
 				informationGraph = resObj.infoGraph;
 				ctx.state.appState = "menu-result";
@@ -327,6 +333,7 @@
 			{researchWithNewBalance}
 			{informationGraph}
 			{widthCoverage}
+			{maneuvers}
 		/>
 	</div>
 {:else if ctx.state.appState === "boot"}

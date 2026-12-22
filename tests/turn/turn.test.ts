@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type z from "zod";
-import { classifyTurn, DEFAULT_TURN_PENALTY_SECONDS, secondsToCost } from "../../src/lib/turn";
+import { classifyTurn, secondsToCost } from "../../src/lib/turn";
 import { CrossConvert } from "../../src/lib/cross_transform";
 import { fold2DegreeEdges } from "../../src/lib/fold2degree";
 import { calculateEdgeCost, pathFind } from "../../src/routes/api/path-find/path_finder";
@@ -102,24 +102,20 @@ describe("CrossConvert: 交差点の中の辺は向き付き", () => {
   });
 });
 
-describe("交差点のコスト", () => {
+describe("交差点のコスト (避けたいものが「避けない」のとき)", () => {
   const edge = (turn: App.TurnKind, view = 1): App.MapVCrossEdge =>
     ({ type: "MapVCrossEdge", id: "c", begin: "a", end: "b", direction: "forward", view_score: view, turn });
 
-  test("直進 < 左折 < 右折 < U ターン", () => {
-    const cost = (turn: App.TurnKind) => calculateEdgeCost(edge(turn), params, carProfile);
-    expect(cost("straight")).toBeCloseTo(10);
-    expect(cost("follow")).toBeCloseTo(10);
-    expect(cost("left")).toBeGreaterThan(cost("straight"));
-    expect(cost("right")).toBeGreaterThan(cost("left"));
-    expect(cost("uturn")).toBeGreaterThan(cost("right"));
+  test("曲がり方によらず、見通しだけで決まる", () => {
+    for (const turn of ["straight", "follow", "left", "right", "uturn"] as const) {
+      expect(calculateEdgeCost(edge(turn), params, carProfile)).toBeCloseTo(10);
+    }
+    expect(calculateEdgeCost(edge("straight", 0.5), params, carProfile)).toBeCloseTo(15);
   });
 
-  test("罰は秒で決め、モードの速度で道のコストの単位に直す", () => {
-    // 車系は 60km/h で走る距離: 右折 15 秒 = 250m
-    expect(calculateEdgeCost(edge("right"), params, carProfile)).toBeCloseTo(10 + secondsToCost(DEFAULT_TURN_PENALTY_SECONDS.right, car));
+  test("秒は、モードの速度で道のコストの単位に直す", () => {
+    // 車系は 60km/h で走る距離、徒歩は 4.8km/h で歩く距離
     expect(secondsToCost(15, car)).toBeCloseTo(250);
-    // 徒歩は 4.8km/h で歩く距離
     expect(secondsToCost(2, walk)).toBeCloseTo((2 * 4.8) / 3.6);
   });
 
@@ -129,45 +125,10 @@ describe("交差点のコスト", () => {
     expect(calculateEdgeCost(edge("uturn", 0), noSafety, carProfile)).toBe(0);
   });
 
-  test("λ > 0 では、曲がりの罰は λ によらず、見通しの罰だけ λ で変わる", () => {
-    const small = { ...params, lambda: 0.1 };
-    expect(calculateEdgeCost(edge("right"), small, carProfile)).toBeCloseTo(10 + 250);
-    expect(calculateEdgeCost(edge("straight", 0.5), small, carProfile)).toBeCloseTo(10.5);
-    expect(calculateEdgeCost(edge("straight", 0.5), params, carProfile)).toBeCloseTo(15);
-  });
-
-  test("モードごとの罰を指定できる", () => {
-    const options = parsed(MODE_PROFILES.walk, { turnPenaltySeconds: { straight: 0, follow: 0, left: 2, right: 2, uturn: 5 } });
-    expect(calculateEdgeCost(edge("right"), params, options)).toBeCloseTo(calculateEdgeCost(edge("left"), params, options));
-  });
 });
 
-describe("経路探索", () => {
-  test("同じ長さなら、右折する経路より左折する経路を選ぶ", () => {
-    // a から北へ進んで交差点 x に入り、西回り (左折 → 左折) と東回り (右折 → 右折) のどちらでも b へ行ける
-    //
-    //          b
-    //          |
-    //  wn ---- t ---- en
-    //  |              |
-    //  w ----- x ----- e
-    //          |
-    //          a
-    const g = osmGraph(
-      { a: [0, -60], x: [0, 0], w: [-100, 0], e: [100, 0], wn: [-100, 100], en: [100, 100], t: [0, 100], b: [0, 160] },
-      [["a", "x"], ["x", "w"], ["w", "wn"], ["wn", "t"], ["x", "e"], ["e", "en"], ["en", "t"], ["t", "b"]],
-    );
-    const cc = CrossConvert(g);
-    if (cc instanceof Error) throw cc;
-    const search = fold2DegreeEdges(cc);
-    if (search instanceof Error) throw search;
-
-    const path = pathFind(search, ["a"], ["b"], params, carProfile);
-    expect(path).toContain("x_a_x_w"); // x で左折 (西へ)
-    expect(path).not.toContain("x_a_x_e"); // x で右折 (東へ) はしない
-  });
-
-  test("λ = 0 なら、右折があっても距離の短い経路を選ぶ", () => {
+describe("経路探索 (λ = 0)", () => {
+  test("右折があっても距離の短い経路を選ぶ", () => {
     // a から北へ進んで交差点 x に入る。東回り (右折 → 右折) は 300m、西回り (左折 → 左折) は 340m
     //
     //            b
@@ -186,11 +147,7 @@ describe("経路探索", () => {
     const search = fold2DegreeEdges(cc);
     if (search instanceof Error) throw search;
 
-    const shortest = pathFind(search, ["a"], ["b"], { ...params, lambda: 0 }, carProfile);
-    expect(shortest).toContain("x_a_x_e"); // 距離だけなら右折でも東回り
-    // λ > 0 では右折の罰 (1 回 250m 分) が効いて、40m 長い西回りを選ぶ
-    const safer = pathFind(search, ["a"], ["b"], { ...params, lambda: 1 }, carProfile);
-    expect(safer).toContain("x_a_x_w");
+    expect(pathFind(search, ["a"], ["b"], { ...params, lambda: 0 }, carProfile)).toContain("x_a_x_e");
   });
 });
 

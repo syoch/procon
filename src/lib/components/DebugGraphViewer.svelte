@@ -1,5 +1,5 @@
 <script lang="ts">
-  // @ts-expect-error vis-network 10 の型定義は Network を export しない
+  // @ts-ignore vis-network 10 の型定義は Network を export しない環境がある
   import { Network } from "vis-network";
 
   let {

@@ -1,5 +1,6 @@
 import { addEdge, addNode } from "./utils/graph";
 import { classifyTurn } from "./turn";
+import { createTrafficControlLookup } from "./traffic_control";
 
 /**
  * @brief OSM から取得したグラフに対して交差点変換を行う。
@@ -13,6 +14,8 @@ export function CrossConvert(osmGraph) {
     edges: {},
   };
 
+  // 交差点ごと・入る道ごとの信号・一時停止を調べる (traffic_control.ts)
+  const trafficControl = createTrafficControlLookup(osmGraph);
 
   const crossingNodes = new Set();
   for (const [nodeId, node] of Object.entries(osmGraph.nodes)) {
@@ -47,6 +50,7 @@ export function CrossConvert(osmGraph) {
         const newNodeId1 = `${nodeId}_${neighborNodes[i]}`;
         const newNodeId2 = `${nodeId}_${neighborNodes[j]}`;
         const { turn, angle } = classifyTurn(osmGraph, nodeId, node.edges[i], node.edges[j]);
+        const { signal, stop } = trafficControl(nodeId, node.edges[i]);
 
         addEdge(newGraph, {
           type: "MapVCrossEdge",
@@ -59,6 +63,8 @@ export function CrossConvert(osmGraph) {
           direction: "forward",
           turn,
           turn_angle: angle,
+          signal,
+          stop,
         });
       }
     }

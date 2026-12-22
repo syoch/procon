@@ -31,6 +31,7 @@ import { env } from "$env/dynamic/private";
 import type z from 'zod';
 import type { pathFindReqSchema, profileSchema } from './query';
 import { trimOSMDataByMode } from '../../../lib/mode_rules';
+import { countManeuvers } from '$lib/avoid';
 
 /**
  * 始点・終点を道に吸着したときに許すずれの上限 [m]
@@ -435,6 +436,7 @@ function searchWithWidths(
         widthCoverage,
         totalTime,
         infoGraph,
+        maneuvers: countManeuvers(mapData, pathEdges),
     };
     // 辺・ノードごとの詳細は行数が多いので、Tracing が有効なとき (requestId がある) か PATH_DETAIL_LOG=1 のときだけ作る
     const detail = reqCtx.requestId !== undefined || isPathDetailLogEnabled()

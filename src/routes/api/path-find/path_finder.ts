@@ -5,6 +5,7 @@ import { isKnownWidth } from "../../../lib/road_width";
 import { travelTimeFactor, type SpeedProfile } from "./travel_speed";
 import { PriorityQueue } from "../../../lib/utils/priorityQueue";
 import { DEFAULT_TURN_PENALTY_SECONDS, secondsToCost } from "../../../lib/turn";
+import { avoidSeconds } from "../../../lib/avoid";
 import type { paramsSchema, profileSchema } from "./query";
 import type z from "zod";
 
@@ -25,7 +26,8 @@ function calculateEdgeLength(edge: App.ComputedEdge, highwayCostFactor?: Readonl
 
 /**
  * 交差点を 1 回通るときの基本のコスト (道のコストと同じ単位。徒歩・自転車は [m]、車系は 60km/h 換算の [m])。
- * 見通しが良い交差点はこの値だけになり、見通しが悪いほど高くなる。曲がる場合はこれに曲がり方の罰を足す
+ * 見通しが良い交差点はこの値だけになり、見通しが悪いほど高くなる。
+ * これに「避けたいもの」(曲がる・信号・一時停止) の罰を足す
  */
 export const INTERSECTION_BASE_COST = 10;
 
@@ -34,20 +36,22 @@ export function calculateEdgeCost(
   params: App.SearchParameters,
   profile: z.input<typeof profileSchema>,
 ): number {
-  // λ = 0 (速さ⇔安全のスライダーが速さの端) は、純粋に距離だけで比べる (最短距離の経路)。
-  // 時間換算・道の種類の倍率・交差点のコスト (見通し・曲がりの罰) はすべて使わない
-  if (params.lambda <= 0) {
-    return edge.type === "MapVCrossEdge" ? 0 : calculateEdgeLength(edge);
+  if (edge.type === "MapVCrossEdge") {
+    // 「避けたいもの」(曲がる・信号・一時停止) と、モードで自動にかける罰 (大型トラックの右折) は、
+    // 速さ⇔安全のスライダー (λ) と関係なく足す (λ = 0 の最短距離のときも)
+    const modeTurnPenalty = profile.turnPenaltySeconds ?? DEFAULT_TURN_PENALTY_SECONDS;
+    const avoidCost = secondsToCost(avoidSeconds(edge, params.avoid, modeTurnPenalty), profile.speed);
+    // λ = 0 (速さの端) は、それ以外は距離だけで比べるので、交差点そのもののコストは 0
+    if (params.lambda <= 0) return avoidCost;
+    // 交差点の辺は幅員・混在のスコアを持たないので、道とは別の式にする。
+    // 見通し (PLATEAU) は安全の問題なので、λ で強さを変える
+    return INTERSECTION_BASE_COST * (1 + params.lambda * (1 - edge.view_score)) + avoidCost;
   }
 
-  if (edge.type === "MapVCrossEdge") {
-    // 交差点の辺は幅員・混在のスコアを持たないので、道とは別の式にする。
-    // - 見通し (PLATEAU): 安全の問題なので、λ (速さ⇔安全) で強さを変える
-    // - 曲がり方の罰: 右折待ちなど時間がかかることでもあるので、λ によらず足す
-    const visibilityCost = INTERSECTION_BASE_COST * (1 + params.lambda * (1 - edge.view_score));
-    const penalties = profile.turnPenaltySeconds ?? DEFAULT_TURN_PENALTY_SECONDS;
-    const turnCost = secondsToCost(penalties[edge.turn ?? "straight"], profile.speed);
-    return visibilityCost + turnCost;
+  // λ = 0 (速さ⇔安全のスライダーが速さの端) の道は、純粋に距離だけで比べる (最短距離の経路)。
+  // 時間換算・道の種類の倍率は使わない
+  if (params.lambda <= 0) {
+    return calculateEdgeLength(edge);
   }
 
   let view_score = edge.view_score;

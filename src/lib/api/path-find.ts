@@ -4,6 +4,7 @@
 
 import type { SharpTurn } from "$lib/sharp_turn";
 import type { WidthCoverage } from "$lib/road_width";
+import type { Maneuvers } from "$lib/avoid";
 
 /** /api/path-find の応答 */
 export type PathFindResult =
@@ -34,4 +35,6 @@ export type PathFindResult =
          */
         totalTime: number | null;
         infoGraph: App.InformationGraph;
+        /** 経路の中の、交差点で曲がる回数・信号・一時停止の数 (avoid.ts の countManeuvers) */
+        maneuvers: Maneuvers;
     };

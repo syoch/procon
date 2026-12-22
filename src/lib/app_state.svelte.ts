@@ -123,6 +123,8 @@ export class AppState {
     viewScoreWeight: 0.2,
     widthScoreWeight: 0.6,
     safetyWeight: 1,
+    /** 避けたいもの (交差点で曲がる・信号・一時停止)。最初はどれも考慮しない */
+    avoid: { turn: false, signal: false, stop: false } as App.AvoidSettings,
   });
 
   constructor(
@@ -190,6 +192,13 @@ export class AppState {
   }
   set safetyWeight(value: number) {
     this.session.safetyWeight = value;
+  }
+  /** 避けたいもの (交差点で曲がる・信号・一時停止) を考慮するか */
+  get avoid(): App.AvoidSettings {
+    return this.session.avoid;
+  }
+  set avoid(value: App.AvoidSettings) {
+    this.session.avoid = value;
   }
   /** 選択中プリセットの index (-1 は未選択) */
   get selectedVariantIndex(): number {
