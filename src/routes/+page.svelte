@@ -57,7 +57,7 @@
 	});
 	// 移動モード (徒歩・自転車・車・バイク・大型トラック) ごとのプリセット。
 	// 表示名と重みは mode_profiles.ts を唯一の定義元とし、ここでは並べるだけにする
-	const parameterVariants: (ParameterVariant & { mode: ModeId })[] = MODE_IDS.map(
+	const parameterVariants: ParameterVariant[] = MODE_IDS.map(
 		(mode) => ({
 			name: MODE_PROFILES[mode].name,
 			mode,
@@ -214,7 +214,7 @@
 			width_score_weight,
 			avoid: { ...ctx.state.avoid },
 		};
-		const mode = parameterVariants[ctx.state.selectedVariantIndex]?.mode ?? "car";
+		const mode = ctx.searchMode ?? "car";
 		const profile = requestProfile(mode);
 		const requestBody: z.input<typeof pathFindReqSchema> = { begin, end, parameters, profile };
 		// 検索中はスピナーを出す。応答でもエラーでも finally で必ず消す

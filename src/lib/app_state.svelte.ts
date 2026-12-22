@@ -1,6 +1,7 @@
 import { getContext, setContext } from "svelte";
 import L from "leaflet";
 import { queryParameters, ssp } from "sveltekit-search-params";
+import type { ModeId } from "$lib/mode_rules";
 
 export interface LocationCandidate {
   /** 短い表示名(例: "長岡駅") */
@@ -32,6 +33,8 @@ export type LocationState = {
 export type ParameterVariant = {
   /** 表示名(例: "徒歩", "自転車", "車") */
   name: string;
+  /** 移動モード (mode_profiles.ts のキー) */
+  mode: ModeId;
   /** 距離ペナルティ係数 */
   lambda: number;
   /** 道幅スコアの重み */
@@ -298,9 +301,9 @@ export class MainAppContext {
     return params;
   }
 
-  /** 選択中のプリセットの移動モード (未指定なら undefined) */
-  get searchMode(): string | undefined {
-    return this.state.parameterVariants[this.state.selectedVariantIndex]?.name;
+  /** 選択中のプリセットの移動モード */
+  get searchMode(): ModeId | undefined {
+    return this.state.parameterVariants[this.state.selectedVariantIndex]?.mode;
   }
 
   static getInstance(): MainAppContext {
