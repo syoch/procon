@@ -5,7 +5,7 @@ import { isKnownWidth, type RoadWidthLimit } from "../../../lib/road_width";
 import type { ScoringProfile } from "../../../lib/mode_scoring";
 import { travelTimeFactor, type SpeedProfile } from "./travel_speed";
 import { PriorityQueue } from "../../../lib/utils/priorityQueue";
-import { secondsToCost } from "../../../lib/turn";
+import { DEFAULT_TURN_PENALTY_SECONDS, secondsToCost, type TurnPenaltySeconds } from "../../../lib/turn";
 import { avoidSeconds } from "../../../lib/avoid";
 
 /**
@@ -34,7 +34,8 @@ export function calculateEdgeCost(edge: App.ComputedEdge | App.MapVCrossEdge, pa
   if (edge.type === "MapVCrossEdge") {
     // 「避けたいもの」(曲がる・信号・一時停止) と、モードで自動にかける罰 (大型トラックの右折) は、
     // 速さ⇔安全のスライダー (λ) と関係なく足す (λ = 0 の最短距離のときも)
-    const avoidCost = secondsToCost(avoidSeconds(edge, params.avoid, options.autoTurnPenaltySeconds), options.speed);
+    const modeTurnPenalty = options.turnPenaltySeconds ?? DEFAULT_TURN_PENALTY_SECONDS;
+    const avoidCost = secondsToCost(avoidSeconds(edge, params.avoid, modeTurnPenalty), options.speed);
     // λ = 0 (速さの端) は、それ以外は距離だけで比べるので、交差点そのもののコストは 0
     if (params.lambda <= 0) return avoidCost;
     // 交差点の辺は幅員・混在のスコアを持たないので、道とは別の式にする。
@@ -92,8 +93,8 @@ export type PathFindOptions = {
    * 幅が既知の区間の最小値が下限未満の辺は通らない。幅が分からない辺は通れるものとして扱う。
    */
   minRoadWidth?: RoadWidthLimit;
-  /** モードごとに自動でかける曲がり方の罰 [秒] (大型トラックの右折など。avoid.ts) */
-  autoTurnPenaltySeconds?: Partial<Record<App.TurnKind, number>>;
+  /** 交差点での曲がり方ごとの罰 [秒] (turn.ts)。省略時は DEFAULT_TURN_PENALTY_SECONDS */
+  turnPenaltySeconds?: TurnPenaltySeconds;
 };
 
 function traversable(edge: App.SearchGraph["edges"][string], node: App.NodeId, options: PathFindOptions = {}) {

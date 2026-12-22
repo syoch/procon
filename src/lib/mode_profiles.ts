@@ -129,7 +129,7 @@ export const MODE_PROFILES: Record<ModeId, ModeProfile> = {
     speed: { kind: "motor", motorwayKmh: 90 },
     // 大型車の右折は、対向車の切れ目を待つ時間が長く、曲がり切るのにも時間がかかるので、
     // 利用者の設定と関係なく自動で避ける (1 回を 20 秒の遠回りとみなす。仮の値)
-    autoTurnPenaltySeconds: { right: 20 },
+    turnPenaltySeconds: { straight: 0, follow: 0, left: 0, right: 20, uturn: 0 },
     defaultParameters: { lambda: 1, mix_score_weight: 0.1, view_score_weight: 0.3, width_score_weight: 0.6 },
   },
 };

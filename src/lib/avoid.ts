@@ -1,3 +1,5 @@
+import { DEFAULT_TURN_PENALTY_SECONDS, type TurnPenaltySeconds } from "./turn";
+
 /**
  * 「避けたいもの」(交差点で曲がる・信号・一時停止) の設定
  *
@@ -43,18 +45,18 @@ export const isTurning = (turn: App.TurnKind | undefined) => turn === "left" || 
  * 交差点の中の辺 1 本を通るときに足す秒数
  * @param edge 交差点の中の辺 (曲がり方・信号・一時停止の印が付いたもの)
  * @param avoid 利用者の設定 (省略時はどれも考慮しない)
- * @param autoTurnSeconds モードごとに自動でかける曲がり方の罰 [秒] (大型トラックの右折など。mode_profiles.ts)
+ * @param modeTurnPenalty モードで常にかける曲がり方の罰 [秒] (ModeProfile の turnPenaltySeconds。大型トラックの右折など)
  */
 export function avoidSeconds(
   edge: Pick<App.MapVCrossEdge, "turn" | "signal" | "stop">,
   avoid: AvoidSettings = NO_AVOID,
-  autoTurnSeconds: Partial<Record<App.TurnKind, number>> = {},
+  modeTurnPenalty: TurnPenaltySeconds = DEFAULT_TURN_PENALTY_SECONDS,
 ): number {
   let seconds = 0;
   if (avoid.turn && isTurning(edge.turn)) seconds += AVOID_SECONDS.turn;
   if (avoid.signal && edge.signal) seconds += AVOID_SECONDS.signal;
   if (avoid.stop && edge.stop) seconds += AVOID_SECONDS.stop;
-  seconds += autoTurnSeconds[edge.turn ?? "straight"] ?? 0;
+  seconds += modeTurnPenalty[edge.turn ?? "straight"];
   return seconds;
 }
 

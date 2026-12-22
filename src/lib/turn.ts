@@ -23,6 +23,22 @@ export const STRAIGHT_MAX_DEG = 30;
 /** 向きの差がこれより大きければ U ターン [度] */
 export const UTURN_MIN_DEG = 150;
 
+/** 曲がり方ごとの罰 [秒] */
+export type TurnPenaltySeconds = Readonly<Record<TurnKind, number>>;
+
+/**
+ * モードごとの罰 (ModeProfile の turnPenaltySeconds) を省略したときの値 [秒]。罰なし。
+ * 曲がるのを避けるかどうかは利用者が「避けたいもの」で選ぶ (avoid.ts)。
+ * モードの罰は、利用者の設定と関係なく常に避けたい曲がり方 (大型トラックの右折など) にだけ使う
+ */
+export const DEFAULT_TURN_PENALTY_SECONDS: TurnPenaltySeconds = {
+  straight: 0,
+  follow: 0,
+  left: 0,
+  right: 0,
+  uturn: 0,
+};
+
 /** 曲がり方の表示名 */
 export const TURN_LABELS: Readonly<Record<TurnKind, string>> = {
   straight: "直進",

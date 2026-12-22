@@ -395,7 +395,7 @@ function searchWithWidths(
         scoring: profile?.scoring,
         speed: profile?.speed,
         minRoadWidth: profile?.minRoadWidth,
-        autoTurnPenaltySeconds: profile?.autoTurnPenaltySeconds,
+        turnPenaltySeconds: profile?.turnPenaltySeconds,
     };
     const pathEdges = reqCtx.measure("pathFind", () => pathFind(mapData, parameters, [beginNodeId], [endNodeId], searchOptions));
     if (pathEdges.length <= 0) {
