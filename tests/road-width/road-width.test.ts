@@ -1,36 +1,97 @@
 import { describe, expect, test, vi } from "vitest";
 import { applyGsiWidths, applyGsiWidthsToSegments, GsiRoadIndex, isKnownWidth, isPassableByWidth, MATCH_HIGHWAYS, measureWidthCoverage, removeNarrowEdges } from "../../src/lib/road_width";
-import { parseGsiRoadTile, widthClassToMeters, type GsiRoadSegment } from "../../src/lib/gsi/parse";
+import { parseGsiRoadTile, roadWidthMeters, widthClassToMeters, type GsiRoadSegment } from "../../src/lib/gsi/parse";
+import { fromGeojsonVt } from "vt-pbf";
 import { coordinateToTile, requireGsiRoadSegments, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, tilesForBoundary, type GsiTile } from "../../src/lib/gsi";
 import { cachedFetcher, type CacheManager, type DataFetcher } from "$lib/utils/cache";
 
-const feature = (coords: number[][], props: Record<string, unknown>) => ({
-  type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: props,
-});
-
 describe("widthClassToMeters", () => {
-  test("幅員区分を区分の内側の代表値に直す (しきい値との大小関係が区分と一致する)", () => {
-    expect(widthClassToMeters("3m未満")).toBeLessThan(3);
-    const w1 = widthClassToMeters("3m-5.5m未満")!;
+  test("幅員区分 (属性一覧の 0〜4) を区分の内側の代表値に直す (しきい値との大小関係が区分と一致する)", () => {
+    expect(widthClassToMeters(0)).toBeLessThan(3);
+    const w1 = widthClassToMeters(1)!;
     expect(w1).toBeGreaterThanOrEqual(3);
     expect(w1).toBeLessThan(5.5);
-    expect(widthClassToMeters("5.5m-13m未満")).toBeGreaterThanOrEqual(5.5);
-    expect(widthClassToMeters("不明")).toBeUndefined();
+    const w2 = widthClassToMeters(2)!;
+    expect(w2).toBeGreaterThanOrEqual(5.5);
+    expect(w2).toBeLessThan(13);
+    const w3 = widthClassToMeters(3)!;
+    expect(w3).toBeGreaterThanOrEqual(13);
+    expect(w3).toBeLessThan(19.5);
+    expect(widthClassToMeters(4)).toBeGreaterThanOrEqual(19.5);
+  });
+  test("その他 (5)・不明 (6)・範囲外・旧データの文字列は undefined", () => {
+    expect(widthClassToMeters(5)).toBeUndefined();
+    expect(widthClassToMeters(6)).toBeUndefined();
+    expect(widthClassToMeters(-1)).toBeUndefined();
+    expect(widthClassToMeters("5.5m-13m未満")).toBeUndefined();
+    expect(widthClassToMeters(undefined)).toBeUndefined();
+  });
+});
+
+describe("roadWidthMeters", () => {
+  test("19.5m 以上の区分で実幅員 Width が分かる道は実幅員を使う", () => {
+    expect(roadWidthMeters(4, 32)).toBe(32);
+  });
+  test("19.5m 未満の区分では Width があっても区分の代表値 (区分と矛盾する値は使わない)", () => {
+    expect(roadWidthMeters(2, 32)).toBe(widthClassToMeters(2));
+    expect(roadWidthMeters(4, 10)).toBe(widthClassToMeters(4));
+    // m とみなせない大きな値も使わない
+    expect(roadWidthMeters(4, 3767)).toBe(widthClassToMeters(4));
+  });
+  test("区分が分からなければ undefined", () => {
+    expect(roadWidthMeters(6, 32)).toBeUndefined();
   });
 });
 
 describe("parseGsiRoadTile", () => {
-  test("通常部の線だけを区間に分解する (庭園路・徒歩道は使わない)", () => {
-    const segs = parseGsiRoadTile({
-      type: "FeatureCollection",
-      features: [
-        feature([[138.85, 37.45], [138.851, 37.45], [138.852, 37.45]], { type: "通常部", rnkWidth: "5.5m-13m未満" }),
-        feature([[138.85, 37.46], [138.851, 37.46]], { type: "庭園路", rnkWidth: "5.5m-13m未満" }),
-        feature([[138.85, 37.47], [138.851, 37.47]], { type: "徒歩道", rnkWidth: "3m未満" }),
+  const zoom = 16;
+  const tile = coordinateToTile(37.4448, 138.8537, zoom);
+  /** タイル内の座標 (0〜4096) で線を描いたタイル (pbf) を作る */
+  const makeTile = (layers: Record<string, { tags: Record<string, string | number>; line: [number, number][] }[]>) =>
+    fromGeojsonVt(
+      Object.fromEntries(Object.entries(layers).map(([name, features]) => [
+        name,
+        { features: features.map((f) => ({ type: 2, tags: f.tags, geometry: [f.line] })) },
+      // vt-pbf が読むのは各レイヤーの features だけ (geojson-vt のタイルと同じ形)。型定義は geojson-vt の索引全体を要求するので unknown を経由する
+      ])) as unknown as Parameters<typeof fromGeojsonVt>[0],
+    );
+
+  test("道路中心線 (ftCode 2701・2703) だけを区間に分解する (庭園路など・道路縁・幅員不明は使わない)", () => {
+    const pbf = makeTile({
+      road: [
+        { tags: { ftCode: 2701, rnkWidth: 2 }, line: [[0, 100], [100, 100], [200, 100]] },
+        { tags: { ftCode: 2703, rnkWidth: 1 }, line: [[0, 300], [100, 300]] },
+        // 庭園路などに当たるもの
+        { tags: { ftCode: 2711, rnkWidth: 2 }, line: [[0, 500], [100, 500]] },
+        // 道路縁 (幅員区分を持たない)
+        { tags: { ftCode: 2201 }, line: [[0, 700], [100, 700]] },
+        // 幅員区分が不明
+        { tags: { ftCode: 2701, rnkWidth: 6 }, line: [[0, 900], [100, 900]] },
       ],
+      // 道路以外のレイヤーは見ない
+      railway: [{ tags: { ftCode: 2701, rnkWidth: 2 }, line: [[0, 1100], [100, 1100]] }],
     });
-    expect(segs).toHaveLength(2);
-    expect(segs[0]).toMatchObject({ begin: { lat: 37.45, lng: 138.85 }, width: 8 });
+    const segs = parseGsiRoadTile(pbf, tile, zoom);
+    expect(segs.map((s) => s.width)).toEqual([8, 8, 4]);
+    // 座標はこのタイルの中の緯度経度になる。線は西から東へ、同じ緯度で続く
+    for (const s of segs) {
+      expect(coordinateToTile(s.begin.lat, s.begin.lng + 1e-9, zoom)).toEqual(tile);
+      expect(s.begin.lat).toBeCloseTo(s.end.lat, 9);
+      expect(s.begin.lng).toBeLessThan(s.end.lng);
+    }
+    expect(segs[0].end).toEqual(segs[1].begin);
+    // 北にある線ほど緯度が大きい (タイル内の y は南向き)
+    expect(segs[0].begin.lat).toBeGreaterThan(segs[2].begin.lat);
+  });
+
+  test("19.5m 以上で実幅員が分かる道は実幅員を幅にする", () => {
+    const pbf = makeTile({ road: [{ tags: { ftCode: 2701, rnkWidth: 4, Width: 32 }, line: [[0, 0], [100, 0]] }] });
+    expect(parseGsiRoadTile(pbf, tile, zoom)[0].width).toBe(32);
+  });
+
+  test("道路のレイヤーが無いタイル・空のタイルは空", () => {
+    expect(parseGsiRoadTile(makeTile({ building: [] }), tile, zoom)).toEqual([]);
+    expect(parseGsiRoadTile(new Uint8Array(), tile, zoom)).toEqual([]);
   });
 });
 
