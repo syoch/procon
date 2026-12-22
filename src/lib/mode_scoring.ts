@@ -8,10 +8,15 @@
  * 長岡駅→見附駅で同じ経路になった (一致率 1.00。完全に同じ値ではなく、15 種のうち 12 種で値は異なる)。
  * ここではモードごとに次のように分ける。
  *
- * - 幅員スコア: 幅が分かる道 (国土地理院の幅員区分で約 9 割) は実際の幅で決める。
- *   境目は国土地理院の幅員区分 (3m / 5.5m / 13m) と、道路構造令の車線の幅に合わせる
- *   (車線の幅 3.0〜3.25m なので 2 車線で 5.5m 以上、1 車線の道路の車道は標準 4m・やむを得ない場合 3m)。
- *   幅が分からない道は従来どおり highway 種別から推定する
+ * - 幅員スコア: 「対向車と問題なくすれ違えるか」で決める。広ければ広いほど良いのではなく、すれ違える幅があれば満点とする
+ *   (多車線の大通りを、2 車線の道より高くはしない)。
+ *   - 基準は国土地理院の幅員区分の 5.5m。国土地理院は 5.5m 以上を「歩道のある 2 車線の道路」としており、
+ *     道路構造令でも 2 車線は 5.5m 以上 (車線の幅 2.75m 以上 × 2)。幅員区分の境目 (3m / 5.5m / 13m) と同じなので、
+ *     国土地理院の区分しか分からない道 (幅が分かる道の約 9 割) でも、そのまま当てはめられる
+ *   - 車線数 (OSM の lanes タグ) が 2 以上の道は、幅にかかわらず満点 (2 車線あればすれ違える)
+ *   - 一方通行の道は対向車が来ないので、1 台が通れる幅 (oneWayWidthScoreSteps) で決める
+ *   - 何がすれ違うかはモードで違うので、段の値はモードごとに決める (下の各モードの定義)
+ *   幅も車線数も分からない道は従来どおり highway 種別から推定する
  * - 混在スコア: 「何から分かれているのが安全か」をモードごとに変える。
  *   徒歩は車から、自転車は速い車から、車系は歩行者・自転車から分かれているほど高い。
  *   幅が分かる道は「幅員クラス × 歩道の有無」で決める。幅の境目は 3.0m / 5.5m とする
@@ -51,11 +56,16 @@ export type MixScoreWidthStep = {
 
 export type ScoringProfile = {
   /**
-   * 幅が分かる道の幅員スコア。幅が minWidth 以上の段のうち、minWidth が最も大きい段のスコアを使う
+   * 幅が分かる道 (対面通行) の幅員スコア。幅が minWidth 以上の段のうち、minWidth が最も大きい段のスコアを使う
    * (並び順には依存しない。幅がどの段の minWidth にも届かない場合は、minWidth が最も小さい段のスコア)。
    * undefined のモードは従来どおり (cost_calculator.js の calculateWidthScore)
    */
   widthScoreSteps?: readonly WidthScoreStep[];
+  /**
+   * 幅が分かる一方通行の道の幅員スコア (対向車が来ないので、対面通行より狭くても高い)。
+   * undefined のモードは一方通行でも widthScoreSteps を使う
+   */
+  oneWayWidthScoreSteps?: readonly WidthScoreStep[];
   /**
    * 幅が分かる道の混在スコア (幅員クラス × 歩道の有無)。
    * undefined のモードは幅員を使わず、mixScoreByHighway にフォールバックする
@@ -84,14 +94,35 @@ function matchWidthStep<T extends { minWidth: number }>(steps: readonly T[], wid
   return matched ?? lowest;
 }
 
+/** この車線数 (OSM の lanes タグ) 以上の道は、幅にかかわらず幅員スコアを満点にする (2 車線あれば対向車とすれ違える) */
+export const FULL_SCORE_MIN_LANES = 2;
+
+/** 幅員スコアを求めるときに使う、道の幅以外の情報 */
+export type WidthContext = {
+  /** 車線数 (区間の中で分かっているもののうち最も少ない値。分からなければ undefined) */
+  lanes?: number;
+  /** 一方通行の道か */
+  oneWay?: boolean;
+};
+
 /**
- * 幅員スコアを求める。このモードに定義が無いか、幅が分からない場合は undefined (従来の計算に任せる)
+ * 幅員スコアを求める。決められない場合 (このモードに定義が無く、車線数も 2 未満か不明、または幅が分からない) は undefined
+ * (従来の計算 cost_calculator.js の calculateWidthScore に任せる)
  *
  * @param width 区間の平均の幅 [m] (幅不明なら undefined)
+ * @param context 車線数と一方通行かどうか
  */
-export function scoreWidth(profile: ScoringProfile | undefined, width: number | undefined): number | undefined {
-  if (!profile?.widthScoreSteps || !isKnownWidth(width)) return undefined;
-  return matchWidthStep(profile.widthScoreSteps, width)?.score;
+export function scoreWidth(
+  profile: ScoringProfile | undefined,
+  width: number | undefined,
+  context: WidthContext = {},
+): number | undefined {
+  // 2 車線以上あれば、どのモードでも満点 (幅の値よりも優先する)
+  if (context.lanes !== undefined && context.lanes >= FULL_SCORE_MIN_LANES) return 1.0;
+  if (!isKnownWidth(width)) return undefined;
+  const steps = (context.oneWay ? profile?.oneWayWidthScoreSteps : undefined) ?? profile?.widthScoreSteps;
+  if (!steps) return undefined;
+  return matchWidthStep(steps, width)?.score;
 }
 
 /** 歩道タグが歩道の存在を示すか (none / no は歩道なし) */
@@ -161,9 +192,18 @@ const MOTOR_MIX_BY_WIDTH: readonly MixScoreWidthStep[] = [
  * 徒歩: 車から分かれているほど安全
  * - 歩行者専用の道 (footway / pedestrian / path / steps) が最も高い
  * - 幹線は歩道が整備されていることが多いので、住宅地の道より高くする
- * - 車道幅員は歩行者の安全にあまり関係しないため、幅員スコアは従来どおりとし、重みを小さくする
+ * - 幅員スコアは「車とすれ違うときに、よけられる余地があるか」。歩行者は車とすれ違うので、一方通行でも同じ段を使う
+ *   - 5.5m 以上: 歩道のある 2 車線の道 (国土地理院) → 1.0
+ *   - 3〜5.5m: 車と歩行者がすれ違える → 0.7 (従来の値)
+ *   - 3m 未満: 車が来ると端に寄って待つしかない → 0.1 (従来の値)
+ *   車道幅員は歩行者の安全にあまり関係しないため、重みは小さくする
  */
 const WALK_SCORING: ScoringProfile = {
+  widthScoreSteps: [
+    { minWidth: 5.5, score: 1.0 },
+    { minWidth: 3, score: 0.7 },
+    { minWidth: 0, score: 0.1 },
+  ],
   mixScoreByWidth: WALK_MIX_BY_WIDTH,
   mixScoreByHighway: {
     footway: 1.0, pedestrian: 1.0, path: 1.0, steps: 1.0,
@@ -179,8 +219,18 @@ const WALK_SCORING: ScoringProfile = {
  * - 自転車道 (cycleway) が最も高く、歩行者用の道 (自転車通行可のとき通れる) が次に高い
  * - 幹線は車が速く、自転車レーンのタグもほぼ無い (cycleway タグの付与率 0.01%) ため低くする
  * - 住宅地の道は車が遅いので比較的高くする
+ * - 幅員スコアは「後ろから来た車が、横の間隔を取って追い越せるか」
+ *   - 5.5m 以上: 2 車線あり、車は対向車線側へよけて追い越せる → 1.0
+ *   - 3〜5.5m: 車が自転車のすぐ横を追い越していく → 0.5 (一番危ない)
+ *   - 3m 未満: 車は追い越せず後ろを付いてくる (速度が出ない) → 0.6
+ *   一方通行でも追い越しは同じなので、同じ段を使う
  */
 const BICYCLE_SCORING: ScoringProfile = {
+  widthScoreSteps: [
+    { minWidth: 5.5, score: 1.0 },
+    { minWidth: 3, score: 0.5 },
+    { minWidth: 0, score: 0.6 },
+  ],
   mixScoreByWidth: BICYCLE_MIX_BY_WIDTH,
   mixScoreByHighway: {
     cycleway: 1.0,
@@ -194,32 +244,64 @@ const BICYCLE_SCORING: ScoringProfile = {
 };
 
 /**
- * 車・バイク: すれ違えるか
- * - 3m 未満: 1 台通るのがやっと
- * - 3〜5.5m: 1 車線の道路 (標準 4m)。すれ違いが難しい
- * - 5.5〜13m: 2 車線
- * - 13m 以上: 多車線
+ * 車: 対向車 (車) とすれ違えるか (車幅 1.7m 程度)
+ * - 5.5m 以上: 歩道のある 2 車線の道 → 1.0 (多車線でもこれ以上は上げない)
+ * - 3〜5.5m: 1 車線の道路 (標準 4m)。すれ違うには片方が止まるか、待避所を使う → 0.4
+ * - 3m 未満: 1 台通るのがやっと → 0.1
+ * 一方通行: 対向車が来ないので、3m 以上 (1 車線の最小) あれば 1.0、3m 未満は 1 台通るのがやっとで 0.4
  * 混在スコアは歩行者・自転車から分かれているほど高い
  */
-const MOTOR_SCORING: ScoringProfile = {
+const CAR_SCORING: ScoringProfile = {
   widthScoreSteps: [
-    { minWidth: 13, score: 1.0 },
-    { minWidth: 5.5, score: 0.8 },
+    { minWidth: 5.5, score: 1.0 },
     { minWidth: 3, score: 0.4 },
     { minWidth: 0, score: 0.1 },
+  ],
+  oneWayWidthScoreSteps: [
+    { minWidth: 3, score: 1.0 },
+    { minWidth: 0, score: 0.4 },
+  ],
+  mixScoreByWidth: MOTOR_MIX_BY_WIDTH,
+};
+
+/**
+ * バイク: 対向車 (車) とすれ違えるか。バイクは車幅が 0.8m 程度と狭いので、車より狭い道でもすれ違える
+ * - 5.5m 以上: 2 車線 → 1.0
+ * - 3〜5.5m: 車 1 台とバイクなら、速度を落とせばすれ違える → 0.7
+ * - 3m 未満: 車が来ると止まって待つ → 0.3
+ * 一方通行: 3m 未満でもバイク 1 台なら余裕があるので、3m 以上 1.0、3m 未満 0.7
+ */
+const MOTORCYCLE_SCORING: ScoringProfile = {
+  widthScoreSteps: [
+    { minWidth: 5.5, score: 1.0 },
+    { minWidth: 3, score: 0.7 },
+    { minWidth: 0, score: 0.3 },
+  ],
+  oneWayWidthScoreSteps: [
+    { minWidth: 3, score: 1.0 },
+    { minWidth: 0, score: 0.7 },
   ],
   mixScoreByWidth: MOTOR_MIX_BY_WIDTH,
 };
 
 /**
  * 大型トラック: すれ違いに余裕があるか (車幅 2.5m のため車より厳しくする)
- * 対面通行で 5.5m 未満の道は探索時に除外するので、3〜5.5m は主に一方通行の道
+ * - 6.5m 以上: 大型車どうし (2.5m + 2.5m) でも間隔を取ってすれ違える → 1.0
+ * - 5.5〜6.5m: 車両制限令の対面通行の幅 (5.5m) はあるが、大型車どうしだと余裕が無い → 0.8。
+ *   ただし国土地理院の区分しか分からない道は代表値 8.0m になるので 1.0 (OSM の width タグで幅が分かる道だけがこの段になる)
+ * - 3〜5.5m・3m 未満: 対面通行では探索時に除外するので、ここに来るのは主に一方通行の道
+ * 一方通行: 車両制限令の一方通行の幅 3.0m より余裕のある 3.5m 以上で 1.0、3〜3.5m は 0.7、3m 未満は 0.1
  */
 const TRUCK_SCORING: ScoringProfile = {
   widthScoreSteps: [
-    { minWidth: 13, score: 1.0 },
-    { minWidth: 5.5, score: 0.7 },
+    { minWidth: 6.5, score: 1.0 },
+    { minWidth: 5.5, score: 0.8 },
     { minWidth: 3, score: 0.2 },
+    { minWidth: 0, score: 0.1 },
+  ],
+  oneWayWidthScoreSteps: [
+    { minWidth: 3.5, score: 1.0 },
+    { minWidth: 3, score: 0.7 },
     { minWidth: 0, score: 0.1 },
   ],
   mixScoreByWidth: MOTOR_MIX_BY_WIDTH,
@@ -228,7 +310,7 @@ const TRUCK_SCORING: ScoringProfile = {
 export const SCORING_PROFILES = {
   walk: WALK_SCORING,
   bicycle: BICYCLE_SCORING,
-  car: MOTOR_SCORING,
-  motorcycle: MOTOR_SCORING,
+  car: CAR_SCORING,
+  motorcycle: MOTORCYCLE_SCORING,
   truck: TRUCK_SCORING,
 } as const satisfies Record<string, ScoringProfile>;

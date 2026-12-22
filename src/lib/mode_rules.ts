@@ -81,7 +81,8 @@ export type ModeProfile = {
   speed: SpeedProfile;
   /**
    * 交差点での曲がり方ごとの罰 [秒] (turn.ts)。何秒の遠回りに相当するかで決め、探索ではモードの速度で距離に直す。
-   * 省略時は DEFAULT_TURN_PENALTY_SECONDS (車を想定した値)
+   * 利用者の「避けたいもの」の設定 (avoid.ts) と関係なく、そのモードで常にかける (大型トラックの右折など)。
+   * 省略時は DEFAULT_TURN_PENALTY_SECONDS (罰なし)
    */
   turnPenaltySeconds?: TurnPenaltySeconds;
   /** 既定の探索パラメータ */

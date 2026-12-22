@@ -25,6 +25,7 @@ function buildQuery(boundaries: Boundary[]): string {
   let queryRequireSet = "";
   for (const boundary of boundaries) {
     // 生に近いデータのキャッシュを取りたいので、最低限のフィルタで取得する
+    // way のノードもタグ付き (out body) で取る。信号 (highway=traffic_signals) や一時停止 (highway=stop) を読むため
     queryRequireSet += `way["highway"](${boundary.minLat},${boundary.minLng},${boundary.maxLat},${boundary.maxLng});`;
   }
   return `
@@ -34,7 +35,7 @@ function buildQuery(boundaries: Boundary[]): string {
     );
     out body;
     >;
-    out skel qt;
+    out body qt;
     `;
 }
 

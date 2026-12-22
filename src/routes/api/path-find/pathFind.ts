@@ -30,6 +30,7 @@ import { buildInformationGraph } from './infoGraph';
 import { formatPathScores, summarizePathScores, type IntersectionViewParts, type PathScoreSummary } from '$lib/path_scores';
 import { buildPathDetail, formatPathDetailLines, logPathDetail, type PathDetail } from '$lib/path_detail';
 import { env } from "$env/dynamic/private";
+import { countManeuvers } from '$lib/avoid';
 
 /**
  * 始点・終点を道に吸着したときに許すずれの上限 [m]
@@ -449,6 +450,7 @@ function searchWithWidths(
         widthCoverage,
         totalTime,
         infoGraph,
+        maneuvers: countManeuvers(mapData, pathEdges),
     };
     // 辺・ノードごとの詳細は行数が多いので、Tracing が有効なとき (requestId がある) か PATH_DETAIL_LOG=1 のときだけ作る
     const detail = reqCtx.requestId !== undefined || isPathDetailLogEnabled()

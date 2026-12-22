@@ -36,8 +36,18 @@ declare global {
 			/** 座標 */
 			coordinate: Coordinate,
 			/** 隣接するエッジの参照リスト */
-			edges: EdgeId[]
+			edges: EdgeId[];
+			/** 交通の制御 (信号・一時停止)。OSM のノードのタグから求める (traffic_control.ts) */
+			control?: NodeControl;
 		};
+
+		/**
+		 * ノードにある交通の制御
+		 * signals: 信号 / stop: 一時停止 (direction はその一時停止が向く way の向き。無ければ向きの指定なし)
+		 */
+		type NodeControl =
+			| { kind: "signals" }
+			| { kind: "stop"; direction?: "forward" | "backward"; all?: boolean };
 
 		/**
 		 *  OSM 地図上のエッジを表す。
@@ -118,6 +128,10 @@ declare global {
 			turn?: TurnKind;
 			/** 曲がる角度 [度]。左が正、右が負 */
 			turn_angle?: number;
+			/** この交差点に信号がある (同じ交差点の続きとみなす場合は false。traffic_control.ts) */
+			signal?: boolean;
+			/** 入る道 (begin の方向) に一時停止がある */
+			stop?: boolean;
 		};
 
 
@@ -255,6 +269,18 @@ declare global {
 			view_score_weight: number;
 			width_score_weight: number;
 			lambda: number;
+			/** 避けたいもの (曲がる・信号・一時停止)。true の項目を避ける。省略時はどれも避けない (avoid.ts) */
+			avoid?: AvoidSettings;
+		};
+
+		/** 避けたいものの設定 (avoid.ts)。true なら考慮して避ける */
+		type AvoidSettings = {
+			/** 交差点で曲がる (右折・左折・U ターン) */
+			turn: boolean;
+			/** 信号のある交差点 */
+			signal: boolean;
+			/** 一時停止 */
+			stop: boolean;
 		};
 
 		type OSMRawWay = {
@@ -269,6 +295,8 @@ declare global {
 			id: number;
 			lat: number;
 			lon: number;
+			/** ノードのタグ (信号・一時停止などを読む)。タグの無いノードと、タグを取る前に作ったキャッシュには無い */
+			tags?: Record<string, string>;
 		};
 
 		type OSMData = {
