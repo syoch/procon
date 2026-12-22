@@ -6,7 +6,7 @@ const { doPathFind } = vi.hoisted(() => ({ doPathFind: vi.fn() }));
 vi.mock("../../src/routes/api/path-find/pathFind", () => ({ doPathFind }));
 
 import { POST } from "../../src/routes/api/path-find/+server";
-import { MODE_PROFILES } from "../../src/lib/mode_profiles";
+import { MODE_IDS, MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { profileSchema } from "../../src/routes/api/path-find/query";
 
 /** profileSchema に無い name / defaultParameters を除いてから parse する */
@@ -72,3 +72,35 @@ test("lambda が 0 なら受け付けて、そのまま経路探索に渡す (#9
   expect(res.status).toBe(200);
   expect(doPathFind.mock.calls[0][1].parameters).toMatchObject({ lambda: 0 });
 });
+
+/** JSON で届いた profile を Set に直して渡す */
+for (const mode of MODE_IDS) {
+  test(`JSON 化した profile を受け付ける: ${mode}`, async () => {
+    doPathFind.mockClear();
+    doPathFind.mockResolvedValueOnce({ found: false, reason: "NO_ROUTE", message: "経路が見つかりませんでした。" });
+
+    const profile = MODE_PROFILES[mode];
+    const jsonBody = JSON.parse(JSON.stringify({
+      begin: { lat: 37.44, lng: 138.85 },
+      end: { lat: 37.45, lng: 138.87 },
+      parameters: parametersWith(1),
+      profile: {
+        ...Object.fromEntries(
+          Object.entries(profile).filter(([key]) => key !== "name" && key !== "defaultParameters"),
+        ),
+        highways: [...profile.highways],
+        pavedOnlyHighways: profile.pavedOnlyHighways ? [...profile.pavedOnlyHighways] : undefined,
+        conditionalHighways: profile.conditionalHighways ? [...profile.conditionalHighways] : [],
+      },
+    }));
+    const request = {
+      json: async () => jsonBody,
+      url: "http://localhost/api/path-find",
+    } as unknown as globalThis.Request;
+
+    const res = await POST({ request } as never);
+
+    expect(res.status).toBe(200);
+    expect(doPathFind.mock.calls[0][1].profile.highways).toBeInstanceOf(Set);
+  });
+}

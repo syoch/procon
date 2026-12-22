@@ -11,6 +11,7 @@
   import { sliderToLambda } from "$lib/speed_safety";
   import { createLatestGuard } from "$lib/utils/latest";
   import { MODE_IDS, MODE_PROFILES } from "$lib/mode_profiles";
+  import type { ModeId } from "$lib/mode_rules";
   import { debounce } from "$lib/utils/debounce";
   import { MainAppContext, type ParameterVariant } from "$lib/app_state.svelte";
 
@@ -20,6 +21,8 @@
 
   import DetailPanel from "./SidePanel.svelte";
   import MapViewer from "./MapViewer.svelte";
+    import type z from "zod";
+    import type { pathFindReqSchema } from "./api/path-find/query";
 
   /** 端点の連続変更をまとめてから先読みを出すまでの待ち時間 [ms] */
   const PRELOAD_DEBOUNCE_MS = 400;
@@ -51,11 +54,28 @@
   });
   // 移動モード (徒歩・自転車・車・バイク・大型トラック) ごとのプリセット。
   // 表示名と重みは mode_profiles.ts を唯一の定義元とし、ここでは並べるだけにする
-  const parameterVariants: ParameterVariant[] = MODE_IDS.map((mode) => ({
-    name: MODE_PROFILES[mode].name,
-    mode,
-    ...MODE_PROFILES[mode].defaultParameters,
-  }));
+  const parameterVariants: (ParameterVariant & { mode: ModeId })[] = MODE_IDS.map(
+    (mode) => ({
+      name: MODE_PROFILES[mode].name,
+      mode,
+      ...MODE_PROFILES[mode].defaultParameters,
+    }),
+  );
+
+  /** name / defaultParameters を除き、Set を配列にして送る */
+  function requestProfile(mode: ModeId) {
+    const { name: _name, defaultParameters: _defaultParameters, ...profile } = MODE_PROFILES[mode];
+    return {
+      ...profile,
+      highways: [...profile.highways],
+      pavedOnlyHighways: profile.pavedOnlyHighways
+        ? [...profile.pavedOnlyHighways]
+        : undefined,
+      conditionalHighways: profile.conditionalHighways
+        ? [...profile.conditionalHighways]
+        : [],
+    };
+  }
   const locationProvider = async (q: string) => {
     const res = await fetch(`/api/location?q=${encodeURIComponent(q)}&limit=5`);
     if (!res.ok) return [];
@@ -189,33 +209,16 @@
       view_score_weight,
       width_score_weight,
     };
-    const mode = ctx.searchMode;
+    const mode = parameterVariants[ctx.state.selectedVariantIndex]?.mode ?? "car";
+    const profile = requestProfile(mode);
+    const requestBody: z.input<typeof pathFindReqSchema> = { begin, end, parameters, profile };
     // 検索中はスピナーを出す。応答でもエラーでも finally で必ず消す
     isSearching = true;
     try {
       const res = await fetch("/api/path-find", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // モードがあるプリセットは mode で (通れる道はサーバー側のモード定義で決まる)、
-        // 無いプリセットは従来どおり wayHighway で探索する
-        body: JSON.stringify(
-          mode
-            ? { begin, end, parameters, mode }
-            : {
-                begin,
-                end,
-                parameters,
-                wayHighway: [
-                  "motorway",
-                  "trunk",
-                  "primary",
-                  "secondary",
-                  "tertiary",
-                  "unclassified",
-                  "residential",
-                ],
-              },
-        ),
+        body: JSON.stringify(requestBody),
       });
 
       if (!res.ok) {

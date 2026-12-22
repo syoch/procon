@@ -49,13 +49,19 @@ export const scoringSchema = z.strictObject({
   mixScoringDefault: z.number().optional(),
 });
 
+/** 配列で届いたら Set に変換する */
+const stringSetSchema = z.union([
+  z.set(z.string()),
+  z.array(z.string()).transform((values) => new Set(values)),
+]);
+
 export const profileSchema = z.strictObject({
   // 通行可能な highway 種別
-  highways: z.set(z.string()).readonly(),
+  highways: stringSetSchema.readonly(),
 
   // 舗装されている場合に限り通行可能な highway 種別
   // 舗装されている場合 := tracktype=grade1 または、 タグ surface が舗装されてる状態
-  pavedOnlyHighways: z.set(z.string()).default(new Set()),
+  pavedOnlyHighways: stringSetSchema.default(new Set<string>()),
 
   // highway 種別事にかけるコスト倍率
   // 避けたい道の指定で使う
@@ -67,7 +73,7 @@ export const profileSchema = z.strictObject({
   accessKeys: z.array(z.string()).default([]),
 
   // 使用された access 系タグによって通行可能として扱われる highway 種別
-  conditionalHighways: z.set(z.string()).default(new Set()),
+  conditionalHighways: stringSetSchema.default(new Set<string>()),
 
   // 自動車専用道路を通行できるか
   allowMotorroad: z.boolean().default(false),
