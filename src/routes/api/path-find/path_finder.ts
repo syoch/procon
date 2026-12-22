@@ -34,7 +34,7 @@ export const INTERSECTION_BASE_COST = 10;
 export function calculateEdgeCost(
   edge: App.ComputedEdge | App.MapVCrossEdge,
   params: App.SearchParameters,
-  profile: z.input<typeof profileSchema>,
+  profile: z.infer<typeof profileSchema>,
 ): number {
   if (edge.type === "MapVCrossEdge") {
     // 「避けたいもの」(曲がる・信号・一時停止) と、モードで自動にかける罰 (大型トラックの右折) は、
@@ -77,7 +77,7 @@ export function calculateEdgeCost(
   return cost;
 }
 
-function traversable(edge: App.SearchGraph["edges"][string], node: App.NodeId, options: z.input<typeof profileSchema>) {
+function traversable(edge: App.SearchGraph["edges"][string], node: App.NodeId, options: z.infer<typeof profileSchema>) {
   if (options.ignoreOneway) {
     return edge.begin === node || edge.end === node;
   }

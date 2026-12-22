@@ -58,7 +58,7 @@ export const scoringSchema = z.strictObject({
 
   // highway 種別から混在スコアを導出するための定義
   // 幅員情報から導出できる場合はこれらは使われない
-  mixScoringByHighway: z.record(z.string(), z.number()).default({}),
+  mixScoringByHighway: z.record(z.string(), z.number()).default(() => ({})),
   mixScoringDefault: z.number().optional(),
 });
 
@@ -74,11 +74,11 @@ export const profileSchema = z.strictObject({
 
   // 舗装されている場合に限り通行可能な highway 種別
   // 舗装されている場合 := tracktype=grade1 または、 タグ surface が舗装されてる状態
-  pavedOnlyHighways: stringSetSchema.default(new Set<string>()),
+  pavedOnlyHighways: stringSetSchema.default(() => new Set<string>()),
 
   // highway 種別事にかけるコスト倍率
   // 避けたい道の指定で使う
-  highwayCostFactor: z.record(z.string(), z.number()).default({}),
+  highwayCostFactor: z.record(z.string(), z.number()).default(() => ({})),
 
 
   // 参照する access 系タグのリスト
@@ -86,7 +86,7 @@ export const profileSchema = z.strictObject({
   accessKeys: z.array(z.string()).default([]),
 
   // 使用された access 系タグによって通行可能として扱われる highway 種別
-  conditionalHighways: stringSetSchema.default(new Set<string>()),
+  conditionalHighways: stringSetSchema.default(() => new Set<string>()),
 
   // 自動車専用道路を通行できるか
   allowMotorroad: z.boolean().default(false),
@@ -120,7 +120,7 @@ export const profileSchema = z.strictObject({
   ]),
 
   // 通行方法別の、交差点でのコスト (秒)
-  turnPenaltySeconds: z.record(turnKindSchema, z.number()).default(DEFAULT_TURN_PENALTY_SECONDS),
+  turnPenaltySeconds: z.record(turnKindSchema, z.number()).default(() => ({ ...DEFAULT_TURN_PENALTY_SECONDS })),
 
   // 急カーブ判定の曲線半径の下限 [m]
   // 道の基準値とこの値の大きい方より急なカーブを急カーブとする

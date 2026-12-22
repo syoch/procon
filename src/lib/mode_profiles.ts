@@ -9,7 +9,7 @@
 
 import type z from "zod";
 import type { ModeId } from "./mode_rules";
-import type { paramsSchema, profileSchema, scoringSchema } from "../routes/api/path-find/query";
+import type { paramsSchema, profileSchema } from "../routes/api/path-find/query";
 
 /**
  * 自動車が通る一般的な道路

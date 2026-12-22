@@ -39,7 +39,7 @@
 	let sharpTurns: SharpTurn[] = $state([]);
 	let totalDistance = $state<number | undefined>(undefined);
 	let totalIntersections = $state<number | undefined>(undefined);
-	/** 想定の所要時間 [秒] (信号・渋滞を含まない。mode なしの検索では null) */
+	/** 想定の所要時間 [秒] (信号・渋滞を含まない) */
 	let totalTime = $state<number | undefined>(undefined);
 	/** 経路の区間のうち、幅員が分かっている区間の割合 */
 	let widthCoverage = $state<WidthCoverage | undefined>(undefined);
