@@ -8,12 +8,9 @@ import { collectRoadJunctions, detectSharpTurnsOnPath } from "../../src/lib/shar
 import { measureSegmentsWidthCoverage } from "../../src/lib/road_width";
 import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import type { ModeId } from "../../src/lib/mode_rules";
-import {
-  splitOSMData,
-  mergeOSMData,
-  trimOSMData,
-  trimOSMDataByMode,
-} from "../../src/lib/osm/osm-data";
+import { trimOSMDataByMode } from "../../src/lib/mode_rules";
+import { splitOSMData, mergeOSMData, trimOSMData } from "../../src/lib/osm/osm-data";
+import { parsedProfile } from "../lib/profile";
 import { divideBoundary, simplifyBoundaries } from "../../src/lib/osm/boundary";
 import { clone, fixtureBoundary, loadFixture, pickEndpointsOnMainComponent } from "../lib/data";
 import { StageRecorder } from "../lib/harness";
@@ -37,8 +34,8 @@ export function pipelineScenario(mode: ModeId): Scenario {
     description: "1 回の経路探索（キャッシュ済み）にかかる CPU を段ごとに測る",
     mode,
     run({ iterations, warmup }) {
-      const profile = MODE_PROFILES[mode];
-      const parameters = profile.defaultParameters;
+      const profile = parsedProfile(mode);
+      const parameters = MODE_PROFILES[mode].defaultParameters;
       const fixture = loadFixture();
       const boundary = fixtureBoundary();
       const cellCount = divideBoundary(boundary).length;
@@ -95,12 +92,7 @@ export function pipelineScenario(mode: ModeId): Scenario {
         const endNode = transientSplit(searchGraph, end, mainEdges);
         recorder.mark("transientSplit");
 
-        const path = pathFind(searchGraph, parameters, [beginNode], [endNode], {
-          ignoreOneway: profile.ignoreOneway,
-          highwayCostFactor: profile.highwayCostFactor,
-          scoring: profile.scoring,
-          speed: profile.speed,
-        });
+        const path = pathFind(searchGraph, [beginNode], [endNode], parameters, profile);
         recorder.mark("pathFind");
 
         // 段はモードによらず常に測る。急カーブを検出しなくても段の測定値は意味を持つ
