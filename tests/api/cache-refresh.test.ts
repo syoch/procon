@@ -2,6 +2,7 @@ import { expect, test, vi, beforeEach, afterEach } from "vitest";
 import { mkdtemp, rm, utimes, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
+import { OSM_CACHE_VERSION } from "../../src/lib/osm/cache";
 
 /**
  * 環境変数を差し替えてからエンドポイントを読み込む。
@@ -112,7 +113,7 @@ test("更新に失敗したセルがあれば非 2xx を返す (systemd 上で�
 
   const dir = await mkdtemp(join(tmpdir(), "cache-refresh-"));
   const b = { minLat: 0, minLng: 0, maxLat: 1 / 64, maxLng: 1 / 64 };
-  const name = `${b.minLat}-${b.minLng}-${b.maxLat}-${b.maxLng}.json`;
+  const name = `v${OSM_CACHE_VERSION}-${b.minLat}-${b.minLng}-${b.maxLat}-${b.maxLng}.json`;
   await writeFile(
     join(dir, name),
     JSON.stringify({ elements: [{ type: "node", id: 1, lat: 0.0001, lon: 0.0001 }] }),

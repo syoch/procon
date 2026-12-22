@@ -4,6 +4,7 @@ import { basename, join } from "path";
 import { tmpdir } from "os";
 import type { Boundary } from "../../src/lib/osm/boundary";
 import { divideBoundary } from "../../src/lib/osm/boundary";
+import { OSM_CACHE_VERSION } from "../../src/lib/osm/cache";
 
 /** OSM_CACHE_DIR を一時ディレクトリに向けてからキャッシュマネージャを読み込む */
 let cacheDir: string;
@@ -87,10 +88,40 @@ test("save はキャッシュディレクトリが無ければ作る", async () 
 test("read は空データもキャッシュヒットとして返す", async () => {
   // 空をヒットにしないと、道路のない領域は検索のたびに Overpass を問い合わせることになる
   const bound = cell(0, 0);
-  const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
+  const name = `v${OSM_CACHE_VERSION}-${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   await writeFile(join(cacheDir, name), JSON.stringify({ elements: [] }), "utf-8");
 
   expect(await mod.getOsmFsCache().read(bound)).toEqual({ elements: [] });
+});
+
+test("保存するファイル名には形式の版が付く", async () => {
+  const bound = cell(0, 0);
+  await mod.getOsmFsCache().save(bound, SAMPLE);
+  expect(await readdir(cacheDir)).toEqual([
+    `v${OSM_CACHE_VERSION}-${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`,
+  ]);
+});
+
+test("版の無い古い形式のファイルと、版が違うファイルは読まない (取り直す)", async () => {
+  // 古い形式のキャッシュにはノードのタグ (信号・一時停止) が無いので、読むと信号が無いことになってしまう
+  const bound = cell(0, 0);
+  const coords = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}`;
+  await writeFile(join(cacheDir, `${coords}.json`), JSON.stringify(SAMPLE), "utf-8");
+  await writeFile(join(cacheDir, `v${OSM_CACHE_VERSION - 1}-${coords}.json`), JSON.stringify(SAMPLE), "utf-8");
+  await writeFile(join(cacheDir, `v${OSM_CACHE_VERSION + 1}-${coords}.json`), JSON.stringify(SAMPLE), "utf-8");
+
+  expect(await mod.getOsmFsCache().read(bound)).toBeNull();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  expect(await mod.getOsmFsCache().listCaches()).toEqual([]);
+  warn.mockRestore();
+});
+
+test("版の付いた名前は、南緯・西経 (負の座標) でも読み書きできる", async () => {
+  const bound = { minLat: -35.5, minLng: -58.5, maxLat: -35.484375, maxLng: -58.484375 };
+  await mod.getOsmFsCache().save(bound, SAMPLE);
+  expect(await mod.getOsmFsCache().read(bound)).toEqual(SAMPLE);
+  const cells = await mod.getOsmFsCache().listCaches();
+  expect(cells.map((c) => c.query)).toEqual([bound]);
 });
 
 // 並行 saveCache の rename は EPERM を返すことがあるが、
@@ -138,7 +169,7 @@ test("read は未キャッシュなら null", async () => {
 
 test("read は壊れた JSON を例外にせず miss として扱う (自己修復)", async () => {
   const bound = cell(0, 0);
-  const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
+  const name = `v${OSM_CACHE_VERSION}-${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   await writeFile(join(cacheDir, name), "{ 壊れた JSON", "utf-8");
 
   expect(await mod.getOsmFsCache().read(bound)).toBeNull();
@@ -167,7 +198,7 @@ test("listCaches: 正座標・負座標とも正しく復元する", async () =>
 test("listCaches: 一時ファイルと未知のファイルは除外する", async () => {
   const bound = cell(0, 0);
   await mod.getOsmFsCache().save(bound, SAMPLE);
-  const base = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}`;
+  const base = `v${OSM_CACHE_VERSION}-${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}`;
   // 書き込み途中で残った一時ファイルと、未知の形式のファイル
   await writeFile(join(cacheDir, `${base}.${UUID_B}.json`), "{}", "utf-8");
   await writeFile(join(cacheDir, "not-a-cache-file.txt"), "x", "utf-8");
@@ -182,7 +213,7 @@ test("listCaches: mtime を返す", async () => {
   const bound = cell(0, 0);
   await mod.getOsmFsCache().save(bound, SAMPLE);
 
-  const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
+  const name = `v${OSM_CACHE_VERSION}-${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   const fixed = new Date("2020-01-02T03:04:05Z");
   await utimes(join(cacheDir, name), fixed, fixed);
 
@@ -219,7 +250,7 @@ test("listCaches: divideBoundary で作ったセルがそのまま復元でき�
 test("保存した JSON の内容は osm-data の要素をそのまま保持する", async () => {
   const bound = cell(0, 0);
   await mod.getOsmFsCache().save(bound, SAMPLE);
-  const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
+  const name = `v${OSM_CACHE_VERSION}-${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   const raw = JSON.parse(await readFile(join(cacheDir, name), "utf-8"));
   expect(raw).toEqual(SAMPLE);
 });
@@ -234,7 +265,7 @@ test("mkdir 済みでも save が失敗しない (existsSync 分岐)", async () 
 
 test("read は形が違うデータを例外にせず miss として扱う", async () => {
   const bound = cell(0, 0);
-  const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
+  const name = `v${OSM_CACHE_VERSION}-${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   const broken: unknown[] = [null, 123, "str", [], {}, { elements: null }, { elements: 123 }, { elements: {} }];
 
   for (const data of broken) {
@@ -244,7 +275,7 @@ test("read は形が違うデータを例外にせず miss として扱う", asy
 });
 
 test("cleanupStaleTempFiles は古い一時ファイルを削除し、新しいものは残す", async () => {
-  const base = `${cell(0, 0).minLat}-${cell(0, 0).minLng}-${cell(0, 0).maxLat}-${cell(0, 0).maxLng}`;
+  const base = `v${OSM_CACHE_VERSION}-${cell(0, 0).minLat}-${cell(0, 0).minLng}-${cell(0, 0).maxLat}-${cell(0, 0).maxLng}`;
   const oldTmp = join(cacheDir, `${base}.${UUID_A}.json`);
   const newTmp = join(cacheDir, `${base}.${UUID_B}.json`);
   const final = join(cacheDir, `${base}.json`);
@@ -276,7 +307,7 @@ test("cleanupStaleTempFiles はディレクトリが無ければ 0", async () =>
 
 test("read は要素の形が壊れたデータをヒットにしない (Overpass を呼ばず 500 になるのを防ぐ)", async () => {
   const bound = cell(0, 0);
-  const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
+  const name = `v${OSM_CACHE_VERSION}-${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
   const broken = [
     { elements: [{ type: "way", id: 1 }] },              // nodes が無い
@@ -293,7 +324,7 @@ test("read は要素の形が壊れたデータをヒットにしない (Overpas
 
 test("read は未知の要素種別を許容する (将来の Overpass 拡張に耐える)", async () => {
   const bound = cell(0, 0);
-  const name = `${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
+  const name = `v${OSM_CACHE_VERSION}-${bound.minLat}-${bound.minLng}-${bound.maxLat}-${bound.maxLng}.json`;
   await writeFile(
     join(cacheDir, name),
     JSON.stringify({ elements: [{ type: "relation", id: 1 }, { type: "node", id: 2, lat: 0.001, lon: 0.001 }] }),
@@ -304,7 +335,7 @@ test("read は未知の要素種別を許容する (将来の Overpass 拡張に
 
 test("cleanupStaleTempFiles は save が一時ファイル名で作る形に限って削除する", async () => {
   const old = new Date(Date.now() - 7200_000);
-  const realTmp = join(cacheDir, `0-0-0.015625-0.015625.${UUID_A}.json`);
+  const realTmp = join(cacheDir, `v${OSM_CACHE_VERSION}-0-0-0.015625-0.015625.${UUID_A}.json`);
   const unrelated = join(cacheDir, "my-important-tmp.backup.json");
   await writeFile(realTmp, "{}", "utf-8");
   await writeFile(unrelated, "{}", "utf-8");
@@ -315,7 +346,7 @@ test("cleanupStaleTempFiles は save が一時ファイル名で作る形に限�
   expect(removed).toBe(1);
 
   const left = await readdir(cacheDir);
-  expect(left).not.toContain(`0-0-0.015625-0.015625.${UUID_A}.json`);
+  expect(left).not.toContain(`v${OSM_CACHE_VERSION}-0-0-0.015625-0.015625.${UUID_A}.json`);
   expect(left).toContain("my-important-tmp.backup.json");
 });
 
