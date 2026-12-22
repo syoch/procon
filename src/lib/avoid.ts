@@ -3,7 +3,7 @@ import { DEFAULT_TURN_PENALTY_SECONDS, type TurnPenaltySeconds } from "./turn";
 /**
  * 「避けたいもの」(交差点で曲がる・信号・一時停止) の設定
  *
- * 利用者が画面で項目ごとに「考慮する (避ける) / しない」を選ぶ (AvoidToggles.svelte)。
+ * 利用者が画面で項目ごとに「考慮する (避ける) / しない」を選ぶ (AvoidOptions.svelte)。
  * 考慮する項目は「1 回 (1 か所) を何秒の遠回りとみなすか」(AVOID_SECONDS) に直し、探索で交差点のコストに足す (path_finder.ts)。
  * 速さ⇔安全のスライダー (λ) とは関係なくかかる (λ = 0 の最短距離のときもかかる)。
  * どれも考慮しないなら、交差点のコストはこれまでと同じになる。
@@ -45,7 +45,7 @@ export const isTurning = (turn: App.TurnKind | undefined) => turn === "left" || 
  * 交差点の中の辺 1 本を通るときに足す秒数
  * @param edge 交差点の中の辺 (曲がり方・信号・一時停止の印が付いたもの)
  * @param avoid 利用者の設定 (省略時はどれも考慮しない)
- * @param modeTurnPenalty モードで常にかける曲がり方の罰 [秒] (ModeProfile の turnPenaltySeconds。大型トラックの右折など)
+ * @param modeTurnPenalty モードで常にかける曲がり方の罰 [秒] (profile の turnPenaltySeconds。大型トラックの右折など)
  */
 export function avoidSeconds(
   edge: Pick<App.MapVCrossEdge, "turn" | "signal" | "stop">,

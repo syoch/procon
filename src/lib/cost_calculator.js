@@ -3,7 +3,7 @@ import { scoreMix, scoreWidth } from "./mode_scoring";
 /**
  * @brief コスト計算を行う
  * @param {App.FoldedEdge} folded_edge
- * @param {import("./mode_scoring").ScoringProfile} [scoring] 移動モードごとのスコアの定義 (省略時は全モード共通の計算)
+ * @param {import("zod").infer<typeof import("../routes/api/path-find/query").profileSchema>} [scoring] 移動モードごとのスコアの定義 (省略時は全モード共通の計算)
  * @returns {App.ComputedEdge | Error} //コスト計算後のエッジ
  */
 export function CalculateCost(folded_edge, scoring) {
@@ -46,7 +46,8 @@ export function CalculateCost(folded_edge, scoring) {
 
     /* 混在スコアの計算 */
     // モードごとの定義があり、幅が分かるか歩道タグが無い場合はそちらを使う (mode_scoring.ts)
-    mixScore = scoreMix(scoring, primarySidewalk, primaryHighway, averageWidth) ?? calculateMixScore(primarySidewalk, primaryHighway);
+    mixScore = (scoring ? scoreMix(scoring, primarySidewalk, primaryHighway, averageWidth) : null)
+      ?? calculateMixScore(primarySidewalk, primaryHighway);
 
     /* 視界スコアの計算 */
     viewScore = calculateViewScore(folded_edge,primaryHighway);

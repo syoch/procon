@@ -2,7 +2,12 @@ import { expect, test, vi } from "vitest";
 import { CrossConvert } from "../../src/lib/cross_transform";
 import { fold2DegreeEdges } from "../../src/lib/fold2degree";
 import { pathFind } from "../../src/routes/api/path-find/path_finder";
+import { profileSchema } from "../../src/routes/api/path-find/query";
+import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { canTraverseBackward, canTraverseForward } from "../../src/lib/utils/direction";
+
+const { name: _name, defaultParameters: _defaultParameters, ...carProfileInput } = MODE_PROFILES.car;
+const CAR_PROFILE = profileSchema.parse(carProfileInput);
 
 // Node 上では leaflet が window を要求するため、距離計算だけのスタブに差し替える
 vi.mock("leaflet", async () => await import("../mocks/leaflet"));
@@ -156,7 +161,7 @@ test("探索は一方通行を尊重する", () => {
     width_score_weight: 0,
   };
   // A -> B は一方通行 (forward) なので A -> C は通れる
-  expect(pathFind(buildSearchGraph(), params, ["A"], ["C"])).toEqual(["eAB", "eBC"]);
+  expect(pathFind(buildSearchGraph(), ["A"], ["C"], params, CAR_PROFILE)).toEqual(["eAB", "eBC"]);
   // 逆向き C -> A は B -> A が逆走になるため経路なし
-  expect(pathFind(buildSearchGraph(), params, ["C"], ["A"])).toEqual([]);
+  expect(pathFind(buildSearchGraph(), ["C"], ["A"], params, CAR_PROFILE)).toEqual([]);
 });

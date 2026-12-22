@@ -11,10 +11,9 @@
  * - 自動車の大きさの上限 (幅2.5m・高さ3.8m): 道路運送車両の保安基準 第2条
  */
 
-import type { RoadWidthLimit } from "./road_width";
-import type { ScoringProfile } from "./mode_scoring";
-import type { SpeedProfile } from "../routes/api/path-find/travel_speed";
-import type { TurnPenaltySeconds } from "./turn";
+import { trimOSMDataByWay } from "./osm/osm-data";
+import type { profileSchema } from "../routes/api/path-find/query";
+import type z from "zod";
 
 export type ModeId = "walk" | "bicycle" | "car" | "motorcycle" | "truck";
 
@@ -26,67 +25,6 @@ export type VehicleSize = {
   height: number;
   /** 総重量 [t] */
   weight: number;
-};
-
-export type ModeProfile = {
-  id: ModeId;
-  /** 表示名 */
-  name: string;
-  /** 通行できる highway 種別 */
-  highways: ReadonlySet<string>;
-  /**
-   * 舗装されている (tracktype=grade1 か、surface が舗装) ときだけ通行できる highway 種別
-   * 例: 車の track (農道・林道) は、舗装されていれば通れる
-   */
-  pavedOnlyHighways?: ReadonlySet<string>;
-  /**
-   * highway 種別ごとのコストの倍率。通れるが、なるべく避けたい道に使う (path_finder.ts の PathFindOptions)
-   * 幅が分からない track / service を割高にしている (幅が分かる区間には掛けない・仮の値)
-   */
-  highwayCostFactor?: Readonly<Record<string, number>>;
-  /**
-   * タグで明示的に許可されている (yes / designated / permissive) ときだけ通行できる highway 種別
-   * 例: 自転車の footway は bicycle=yes (自転車歩道通行可) のときだけ通れる
-   */
-  conditionalHighways: ReadonlySet<string>;
-  /** access 系タグの参照順 (一般 → 具体)。後ろのキーほど優先される */
-  accessKeys: readonly string[];
-  /** 自動車専用道路 (motorroad=yes) を通行できるか */
-  allowMotorroad: boolean;
-  /** 一方通行を無視するか (徒歩は一方通行に従う必要がない) */
-  ignoreOneway: boolean;
-  /**
-   * このモード専用の一方通行タグ。付いていれば oneway タグより優先する
-   * 例: oneway=yes かつ oneway:bicycle=no の道 (自転車は双方向に通れる)
-   */
-  onewayKeys?: readonly string[];
-  /** 車両の寸法 (徒歩・自転車は判定しないので undefined) */
-  vehicle?: VehicleSize;
-  /**
-   * 通れる道の幅の下限 (幅が既知の区間の最小値だけに適用する。探索時に判定する)
-   * undefined のモードは幅で制限しない
-   */
-  minRoadWidth?: RoadWidthLimit;
-  /**
-   * 急カーブ判定の曲線半径の下限 [m] (sharp_turn.ts)。道の基準値とこの値の大きい方より急なカーブを急カーブとする。
-   * undefined のモードは急カーブを検出しない
-   */
-  sharpTurnMinRadius?: number;
-  /** 幅員スコア・混在スコアのモードごとの定義 (mode_scoring.ts) */
-  scoring: ScoringProfile;
-  /**
-   * 想定速度 (travel_speed.ts)。車系モードは経路のコストを所要時間で測る。
-   * 徒歩・自転車は速度一定 (経路は距離のまま。所要時間の表示だけに使う)
-   */
-  speed: SpeedProfile;
-  /**
-   * 交差点での曲がり方ごとの罰 [秒] (turn.ts)。何秒の遠回りに相当するかで決め、探索ではモードの速度で距離に直す。
-   * 利用者の「避けたいもの」の設定 (avoid.ts) と関係なく、そのモードで常にかける (大型トラックの右折など)。
-   * 省略時は DEFAULT_TURN_PENALTY_SECONDS (罰なし)
-   */
-  turnPenaltySeconds?: TurnPenaltySeconds;
-  /** 既定の探索パラメータ */
-  defaultParameters: App.SearchParameters;
 };
 
 /** 通行を認めない access 系タグの値 (これ以外の値は通行可として扱う) */
@@ -117,7 +55,8 @@ export function parseDimension(value: string | undefined): number | undefined {
 /**
  * モード専用の一方通行タグ (onewayKeys) の値を返す (無ければ undefined = oneway タグに従う)
  */
-export function resolveModeOneway(profile: ModeProfile, tags: Record<string, string>): string | undefined {
+export function resolveModeOneway(profile: z.infer<typeof profileSchema>, tags: Record<string, string>): string | undefined {
+  if (profile.ignoreOneway) return undefined;
   for (const key of profile.onewayKeys ?? []) {
     if (tags[key] !== undefined) return tags[key];
   }
@@ -127,7 +66,7 @@ export function resolveModeOneway(profile: ModeProfile, tags: Record<string, str
 /**
  * access 系タグを階層順に見て、最も具体的なキーの値を返す (どれも無ければ undefined)
  */
-function resolveAccessValue(profile: ModeProfile, tags: Record<string, string>): string | undefined {
+function resolveAccessValue(profile: z.infer<typeof profileSchema>, tags: Record<string, string>): string | undefined {
   let value: string | undefined = undefined;
   for (const key of profile.accessKeys) {
     if (tags[key] !== undefined) {
@@ -144,7 +83,7 @@ function resolveAccessValue(profile: ModeProfile, tags: Record<string, string>):
  * @param tags way のタグ
  * @returns 通行できるなら true
  */
-export function isAccessible(profile: ModeProfile, tags: Record<string, string>): boolean {
+export function isAccessible(profile: z.infer<typeof profileSchema>, tags: Record<string, string>): boolean {
   const highway = tags.highway;
   if (!highway) return false;
 
@@ -177,4 +116,28 @@ export function isAccessible(profile: ModeProfile, tags: Record<string, string>)
   }
 
   return true;
+}
+
+/**
+ * 移動モードで通行できる way (と、それが参照するノード) だけを残す
+ *
+ * trimOSMDataByWayHighway が highway 種別だけで判定するのに対し、
+ * こちらは access 系タグ・自動車専用道路・寸法制限なども含めて mode_rules.ts のルールで判定する。
+ * また、モード専用の一方通行タグ (自転車の oneway:bicycle など) がある way は、そのタグで oneway を置き換える
+ * (グラフ構築 (osm/graph.js) は oneway タグだけを見て通行方向を決めるため)。
+ *
+ * @param data OSM データ
+ * @param profile 移動モード
+ * @returns 通行できる way とそのノードだけを含む OSM データ
+ */
+export function trimOSMDataByMode(data: App.OSMData, profile: z.infer<typeof profileSchema>): App.OSMData {
+  return trimOSMDataByWay(data, (way) => {
+    const tags = way.tags ?? {};
+    if (!isAccessible(profile, tags)) return null;
+
+    const oneway = resolveModeOneway(profile, tags);
+    if (oneway === undefined || oneway === tags.oneway) return way;
+    // 元のデータ (キャッシュと共有) を書き換えないよう、タグを複製してから置き換える
+    return { ...way, tags: { ...tags, oneway } };
+  });
 }

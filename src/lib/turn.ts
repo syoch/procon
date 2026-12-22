@@ -27,7 +27,7 @@ export const UTURN_MIN_DEG = 150;
 export type TurnPenaltySeconds = Readonly<Record<TurnKind, number>>;
 
 /**
- * モードごとの罰 (ModeProfile の turnPenaltySeconds) を省略したときの値 [秒]。罰なし。
+ * モードごとの罰 (profile の turnPenaltySeconds) を省略したときの値 [秒]。罰なし。
  * 曲がるのを避けるかどうかは利用者が「避けたいもの」で選ぶ (avoid.ts)。
  * モードの罰は、利用者の設定と関係なく常に避けたい曲がり方 (大型トラックの右折など) にだけ使う
  */

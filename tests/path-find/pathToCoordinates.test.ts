@@ -367,6 +367,11 @@ test("経路の終端ノードの座標が欠落しない", () => {
 import { CrossConvert } from "../../src/lib/cross_transform";
 import { fold2DegreeEdges } from "../../src/lib/fold2degree";
 import { pathFind } from "../../src/routes/api/path-find/path_finder";
+import { profileSchema } from "../../src/routes/api/path-find/query";
+import { MODE_PROFILES } from "../../src/lib/mode_profiles";
+
+const { name: _name, defaultParameters: _defaultParameters, ...carProfileInput } = MODE_PROFILES.car;
+const CAR_PROFILE = profileSchema.parse(carProfileInput);
 
 const INTEGRATION_COORD: Record<string, App.Coordinate> = {
 	// 一列に並んだ 3 点（P=0, Q=1, R=2）と、そこから伸びる 2 点
@@ -461,7 +466,7 @@ function assertContinuous(points: App.Coordinate[], g: App.SearchGraph) {
 
 test("統合: 一直鎖を順方向に進むと連続した polyline になる", () => {
 	const g = buildSearchGraph([osmEdge("PQ", "P", "Q"), osmEdge("QR", "Q", "R")]);
-	const edgeIds = pathFind(g, PARAMS, ["P"], ["R"]);
+	const edgeIds = pathFind(g, ["P"], ["R"], PARAMS, CAR_PROFILE);
 	expect(edgeIds.length).toBeGreaterThan(0);
 	const points = pathToCoordinates(g, edgeIds, "P");
 	assertPointCount(points, edgeIds, g);
@@ -472,7 +477,7 @@ test("統合: 一直鎖を順方向に進むと連続した polyline になる",
 
 test("統合: 一直鎖を逆方向に進んでも連続した polyline になる", () => {
 	const g = buildSearchGraph([osmEdge("PQ", "P", "Q"), osmEdge("QR", "Q", "R")]);
-	const edgeIds = pathFind(g, PARAMS, ["R"], ["P"]);
+	const edgeIds = pathFind(g, ["R"], ["P"], PARAMS, CAR_PROFILE);
 	expect(edgeIds.length).toBeGreaterThan(0);
 	const points = pathToCoordinates(g, edgeIds, "R");
 	assertPointCount(points, edgeIds, g);
@@ -495,7 +500,7 @@ test("統合: 交差点を含む経路でも連続した polyline になる", ()
 		["P", "R"], ["R", "P"], ["U", "R"], ["R", "U"], ["D", "P"], ["P", "D"],
 	];
 	for (const [from, to] of routes) {
-		const edgeIds = pathFind(g, PARAMS, [from], [to]);
+		const edgeIds = pathFind(g, [from], [to], PARAMS, CAR_PROFILE);
 		expect(edgeIds.length, `${from} -> ${to} の経路が見つからない`).toBeGreaterThan(0);
 		const points = pathToCoordinates(g, edgeIds, from);
 		assertPointCount(points, edgeIds, g);
@@ -520,7 +525,7 @@ test("統合: 交差点では入口と出口が別ノードになるため座標
 		osmEdge("QD", "Q", "D"),
 	]);
 	const junction = g.nodes["Q_P"].coordinate;
-	const points = pathToCoordinates(g, pathFind(g, PARAMS, ["P"], ["R"]), "P");
+	const points = pathToCoordinates(g, pathFind(g, ["P"], ["R"], PARAMS, CAR_PROFILE), "P");
 	const atJunction = points.filter((p) => p.lat === junction.lat && p.lng === junction.lng);
 	expect(atJunction).toHaveLength(2);
 	// かつ長さは 0 で、他の点は影響を受けていない
@@ -533,7 +538,7 @@ test("統合: 経路が見つからない場合は始点の座標だけを返す
 		nodes: { ...g.nodes, Z: crossNode("Z", 9) },
 		edges: { ...g.edges },
 	};
-	const edgeIds = pathFind(isolated, PARAMS, ["P"], ["Z"]);
+	const edgeIds = pathFind(isolated, ["P"], ["Z"], PARAMS, CAR_PROFILE);
 	expect(edgeIds).toEqual([]);
 	expect(pathToCoordinates(isolated, edgeIds, "P")).toEqual([isolated.nodes["P"].coordinate]);
 });

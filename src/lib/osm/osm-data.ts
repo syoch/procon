@@ -1,5 +1,4 @@
 import { boundaryContains, type Boundary } from "./boundary";
-import { isAccessible, resolveModeOneway, type ModeProfile } from "$lib/mode_rules";
 import { deltaLatitude, deltaLongitude } from "./grid";
 
 /**
@@ -147,7 +146,7 @@ export function splitOSMData(queries: Boundary[], fetched: App.OSMData[]): [Boun
             if (known === undefined) {
                 chunkIndex = chunks.length;
                 chunkIndexByNumber.set(numberKey, chunkIndex);
-                chunks.push({elements: []});
+                chunks.push({ elements: [] });
                 chunkNames.push(`${latIndex * deltaLatitude},${lngIndex * deltaLongitude}`);
             } else {
                 chunkIndex = known;
@@ -252,7 +251,7 @@ export function splitOSMData(queries: Boundary[], fetched: App.OSMData[]): [Boun
  * @param data OSM データ
  * @param selectWay 残す way を返す (タグを書き換えた way を返してもよい)。残さない場合は null を返す
  */
-function trimOSMDataByWay(data: App.OSMData, selectWay: (way: App.OSMRawWay) => App.OSMRawWay | null): App.OSMData {
+export function trimOSMDataByWay(data: App.OSMData, selectWay: (way: App.OSMRawWay) => App.OSMRawWay | null): App.OSMData {
     const trimmedData: App.OSMData = {
         elements: []
     };
@@ -284,37 +283,13 @@ function trimOSMDataByWay(data: App.OSMData, selectWay: (way: App.OSMRawWay) => 
     return trimmedData;
 }
 
-/**
- * 移動モードで通行できる way (と、それが参照するノード) だけを残す
- *
- * trimOSMDataByWayHighway が highway 種別だけで判定するのに対し、
- * こちらは access 系タグ・自動車専用道路・寸法制限なども含めて mode_rules.ts のルールで判定する。
- * また、モード専用の一方通行タグ (自転車の oneway:bicycle など) がある way は、そのタグで oneway を置き換える
- * (グラフ構築 (osm/graph.js) は oneway タグだけを見て通行方向を決めるため)。
- *
- * @param data OSM データ
- * @param profile 移動モード
- * @returns 通行できる way とそのノードだけを含む OSM データ
- */
-export function trimOSMDataByMode(data: App.OSMData, profile: ModeProfile): App.OSMData {
-    return trimOSMDataByWay(data, (way) => {
-        const tags = way.tags ?? {};
-        if (!isAccessible(profile, tags)) return null;
-
-        const oneway = resolveModeOneway(profile, tags);
-        if (oneway === undefined || oneway === tags.oneway) return way;
-        // 元のデータ (キャッシュと共有) を書き換えないよう、タグを複製してから置き換える
-        return { ...way, tags: { ...tags, oneway } };
-    });
-}
-
-export function trimOSMDataByWayHighway(data: App.OSMData, wayHighway: string[]): App.OSMData {
+export function trimOSMDataByWayHighway(data: App.OSMData, wayHighway: ReadonlySet<string>): App.OSMData {
     return trimOSMDataByWay(data, (way) => {
         const highwayTag = way?.tags?.highway;
         if (!highwayTag) {
             return null;
         }
-        if (!wayHighway.includes(highwayTag)) {
+        if (!wayHighway.has(highwayTag)) {
             return null;
         }
         return way;

@@ -1,10 +1,23 @@
 import { describe, expect, test } from "vitest";
-import { MODE_PROFILES } from "../../src/lib/mode_profiles";
-import { isAccessible, parseDimension, resolveModeOneway } from "../../src/lib/mode_rules";
-import { trimOSMDataByMode } from "../../src/lib/osm/osm-data";
+import { MODE_IDS, MODE_PROFILES } from "../../src/lib/mode_profiles";
+import { isAccessible, parseDimension, resolveModeOneway, trimOSMDataByMode } from "../../src/lib/mode_rules";
+import { profileSchema } from "../../src/routes/api/path-find/query";
 import { pathFind } from "../../src/routes/api/path-find/path_finder";
 
-const { walk, bicycle, car, motorcycle, truck } = MODE_PROFILES;
+function parseModeProfile(id: (typeof MODE_IDS)[number], overrides: Record<string, unknown> = {}) {
+  // profileSchema に無い name / defaultParameters を除いてから parse する
+  const input = Object.fromEntries(
+    Object.entries(MODE_PROFILES[id]).filter(
+      ([key]) => key !== "name" && key !== "defaultParameters",
+    ),
+  );
+  return profileSchema.parse({ ...input, ...overrides });
+}
+
+const parsedProfiles = Object.fromEntries(
+  MODE_IDS.map((id) => [id, parseModeProfile(id)]),
+);
+const { walk, bicycle, car, motorcycle, truck } = parsedProfiles;
 
 describe("parseDimension", () => {
   test("数値と単位付きの値を読める", () => {
@@ -128,13 +141,15 @@ describe("pathFind: ignoreOneway", () => {
       },
     };
   }
-  const params = walk.defaultParameters;
+  const params = MODE_PROFILES.walk.defaultParameters;
+  // 旧 API のオプション指定に相当する分岐を、プロファイル側の ignoreOneway で表す
+  const respectingOneway = parseModeProfile("walk", { ignoreOneway: false, onewayKeys: [] });
 
   test("既定では一方通行を逆走しない", () => {
-    expect(pathFind(onewayGraph(), params, ["B"], ["A"])).toEqual([]);
+    expect(pathFind(onewayGraph(), ["B"], ["A"], params, respectingOneway)).toEqual([]);
   });
   test("ignoreOneway を指定すると逆向きにも通れる (徒歩)", () => {
-    expect(pathFind(onewayGraph(), params, ["B"], ["A"], { ignoreOneway: true })).toEqual(["AB"]);
+    expect(pathFind(onewayGraph(), ["B"], ["A"], params, walk)).toEqual(["AB"]);
   });
 });
 

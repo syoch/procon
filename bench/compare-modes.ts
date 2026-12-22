@@ -35,8 +35,9 @@ import {
 } from "../src/lib/road_width";
 import { distanceOf } from "../src/lib/utils/haversine";
 import { MODE_IDS, MODE_PROFILES } from "../src/lib/mode_profiles";
-import type { ModeId, ModeProfile } from "../src/lib/mode_rules";
-import { trimOSMDataByMode } from "../src/lib/osm/osm-data";
+import type { ModeId } from "../src/lib/mode_rules";
+import { trimOSMDataByMode } from "../src/lib/mode_rules";
+import { parsedProfile } from "./lib/profile";
 import {
   requireGsiRoadSegmentsForTiles,
   tileKey,
@@ -210,11 +211,11 @@ function totalDistance(coords: App.Coordinate[]): number {
 /**
  * 幅員を補ったグラフを 1 枚作る。パスごとに呼び直す（applyGsiWidths と removeNarrowEdges がグラフを書き換えるため）。
  */
-function buildSearchGraph(osmData: App.OSMData, profile: ModeProfile, gsiSegments: GsiRoadSegment[]) {
+function buildSearchGraph(osmData: App.OSMData, profile: ReturnType<typeof parsedProfile>, gsiSegments: GsiRoadSegment[]) {
   const osmGraph = transformOSMMapToOSMGraph(osmData);
   const widthApplied = applyGsiWidths(osmGraph, new GsiRoadIndex(gsiSegments));
   const narrowRemoved =
-    profile.minRoadWidth === undefined ? 0 : removeNarrowEdges(osmGraph, profile.minRoadWidth);
+    profile.minRoadWidthLimit === undefined ? 0 : removeNarrowEdges(osmGraph, profile.minRoadWidthLimit);
 
   const crossGraph = CrossConvert(osmGraph);
   if (crossGraph instanceof Error) throw crossGraph;
@@ -233,7 +234,8 @@ async function searchMode(
   end: App.Coordinate,
   useGsi: boolean,
 ): Promise<SearchResult> {
-  const profile = MODE_PROFILES[mode];
+  const profile = parsedProfile(mode);
+  const parameters = MODE_PROFILES[mode].defaultParameters;
   const osmData = trimOSMDataByMode(clone(loadFixture()), profile);
 
   const tiles = new Map<string, GsiTile>();
@@ -291,12 +293,7 @@ async function searchMode(
       break;
     }
 
-    const pathEdges = pathFind(graph, profile.defaultParameters, [beginNode], [endNode], {
-      ignoreOneway: profile.ignoreOneway,
-      highwayCostFactor: profile.highwayCostFactor,
-      scoring: profile.scoring,
-      speed: profile.speed,
-    });
+    const pathEdges = pathFind(graph, [beginNode], [endNode], parameters, profile);
     if (pathEdges.length === 0) {
       last = { ...base, found: false, reason: "NO_ROUTE", message: "経路が見つかりませんでした。" };
       break;

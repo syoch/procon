@@ -1,10 +1,24 @@
 import { describe, expect, test } from "vitest";
-import { scoreMix, scoreWidth, SCORING_PROFILES } from "../../src/lib/mode_scoring";
-import { MODE_PROFILES } from "../../src/lib/mode_profiles";
+import { scoreMix, scoreWidth } from "../../src/lib/mode_scoring";
+import { MODE_IDS, MODE_PROFILES } from "../../src/lib/mode_profiles";
+import { profileSchema } from "../../src/routes/api/path-find/query";
 import { CalculateCost } from "../../src/lib/cost_calculator";
 import { pathFind } from "../../src/routes/api/path-find/path_finder";
 
-const { walk, bicycle, car, motorcycle, truck } = SCORING_PROFILES;
+function parseModeProfile(id: (typeof MODE_IDS)[number]) {
+  // profileSchema に無い name / defaultParameters を除いてから parse する
+  const input = Object.fromEntries(
+    Object.entries(MODE_PROFILES[id]).filter(
+      ([key]) => key !== "name" && key !== "defaultParameters",
+    ),
+  );
+  return profileSchema.parse(input);
+}
+
+const parsedProfiles = Object.fromEntries(
+  MODE_IDS.map((id) => [id, parseModeProfile(id)]),
+);
+const { walk, bicycle, car, motorcycle, truck } = parsedProfiles;
 
 describe("scoreWidth", () => {
   test("車は対向車とすれ違える 5.5m (国土地理院の「歩道のある 2 車線」) 以上で満点。多車線でもそれ以上は上げない", () => {
@@ -19,8 +33,6 @@ describe("scoreWidth", () => {
       expect(scoreWidth(profile, 4, { lanes: 2 })).toBe(1.0);
       expect(scoreWidth(profile, undefined, { lanes: 4 })).toBe(1.0);
     }
-    // 定義が無い場合 (mode なしの API) も同じ
-    expect(scoreWidth(undefined, undefined, { lanes: 2 })).toBe(1.0);
     // 1 車線なら幅で決める
     expect(scoreWidth(car, 4, { lanes: 1 })).toBe(0.4);
   });
@@ -51,7 +63,7 @@ describe("scoreWidth", () => {
     expect(scoreWidth(bicycle, 2)!).toBeLessThan(scoreWidth(bicycle, 8)!);
   });
   test("段の並び順に依存しない (昇順で定義しても同じ結果)", () => {
-    const ascending = { widthScoreSteps: [...car.widthScoreSteps!].reverse() };
+    const ascending = { ...car, widthScoring: [...car.widthScoring].reverse() };
     for (const width of [2, 4, 8, 15]) {
       expect(scoreWidth(ascending, width)).toBe(scoreWidth(car, width));
     }
@@ -59,7 +71,8 @@ describe("scoreWidth", () => {
   test("幅も車線数も分からない場合と、定義が無いモードは従来の計算に任せる (undefined)", () => {
     expect(scoreWidth(car, undefined)).toBeUndefined();
     expect(scoreWidth(car, -1)).toBeUndefined();
-    expect(scoreWidth(undefined, 8)).toBeUndefined();
+    const withoutWidthScoring = { ...car, widthScoring: undefined } as unknown as typeof car;
+    expect(scoreWidth(withoutWidthScoring, 8)).toBeUndefined();
   });
 });
 
@@ -73,7 +86,7 @@ describe("scoreMix", () => {
     expect(scoreMix(bicycle, undefined, "primary")!).toBeLessThan(scoreMix(bicycle, undefined, "residential")!);
   });
   test("載っていない種別は既定値", () => {
-    expect(scoreMix(walk, undefined, "raceway")).toBe(walk.mixScoreDefault);
+    expect(scoreMix(walk, undefined, "raceway")).toBe(walk.mixScoringDefault);
   });
   test("歩道タグがある道と、定義が無いモード (車系) は従来の計算に任せる (undefined)", () => {
     expect(scoreMix(walk, "both", "residential")).toBeUndefined();
@@ -84,7 +97,17 @@ describe("scoreMix", () => {
 describe("MODE_PROFILES のスコア", () => {
   test("徒歩と自転車は同じ重みで、違いはスコアの中身で出す", () => {
     expect(MODE_PROFILES.walk.defaultParameters).toEqual(MODE_PROFILES.bicycle.defaultParameters);
-    expect(MODE_PROFILES.walk.scoring).not.toBe(MODE_PROFILES.bicycle.scoring);
+    expect(walk.mixScoringByWidth).not.toEqual(bicycle.mixScoringByWidth);
+    expect(walk.mixScoringByHighway).not.toEqual(bicycle.mixScoringByHighway);
+    // 徒歩は広い道ほど高く、自転車は狭い道ほど高い
+    const wideWalk = walk.mixScoringByWidth.find((step) => step.minWidth === 5.5)!;
+    const wideBicycle = bicycle.mixScoringByWidth.find((step) => step.minWidth === 5.5)!;
+    expect(wideWalk.withoutSidewalk).toBeGreaterThan(wideBicycle.withoutSidewalk);
+    const narrowWalk = walk.mixScoringByWidth.find((step) => step.minWidth === 0)!;
+    const narrowBicycle = bicycle.mixScoringByWidth.find((step) => step.minWidth === 0)!;
+    expect(narrowWalk.withoutSidewalk).toBeLessThan(narrowBicycle.withoutSidewalk);
+    expect(walk.mixScoringByHighway.footway).toBeGreaterThan(bicycle.mixScoringByHighway.footway);
+    expect(walk.mixScoringByHighway.primary).toBeGreaterThan(bicycle.mixScoringByHighway.primary);
   });
 });
 
@@ -147,11 +170,11 @@ describe("pathFind: モードごとのスコアで経路が変わる", () => {
   }
 
   test("徒歩は少し遠くても歩行者用の道を選ぶ", () => {
-    const path = pathFind(graph(), MODE_PROFILES.walk.defaultParameters, ["A"], ["B"], { scoring: walk });
+    const path = pathFind(graph(), ["A"], ["B"], MODE_PROFILES.walk.defaultParameters, walk);
     expect(path).toEqual(["AC", "CB"]);
   });
   test("自転車は同じ重みでも住宅地の道を選ぶ (歩行者用の道の評価が徒歩より低い)", () => {
-    const path = pathFind(graph(), MODE_PROFILES.bicycle.defaultParameters, ["A"], ["B"], { scoring: bicycle });
+    const path = pathFind(graph(), ["A"], ["B"], MODE_PROFILES.bicycle.defaultParameters, bicycle);
     expect(path).toEqual(["AB"]);
   });
 });

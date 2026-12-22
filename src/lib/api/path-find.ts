@@ -30,7 +30,7 @@ export type PathFindResult =
          */
         widthCoverage: WidthCoverage;
         /**
-         * 想定の所要時間 [秒] (mode 指定時のみ。mode なしは null)。
+         * 想定の所要時間 [秒] (信号・交差点の待ち時間や渋滞は含まない)。
          * 想定速度は maxspeed タグか法定速度 (travel_speed.ts)。信号・交差点の待ち時間や渋滞は含まない
          */
         totalTime: number | null;

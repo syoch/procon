@@ -7,7 +7,16 @@ import { CrossConvert } from "../../src/lib/cross_transform";
 import { fold2DegreeEdges } from "../../src/lib/fold2degree";
 import { transformOSMMapToOSMGraph } from "../../src/lib/osm/graph";
 import { calculateEdgeCost, pathFind } from "../../src/routes/api/path-find/path_finder";
+import { profileSchema } from "../../src/routes/api/path-find/query";
 import type { SpeedProfile } from "../../src/routes/api/path-find/travel_speed";
+
+/** name / defaultParameters を除いて profileSchema で parse する */
+function parsedProfile(mode: keyof typeof MODE_PROFILES) {
+  const { name: _name, defaultParameters: _defaultParameters, ...input } = MODE_PROFILES[mode];
+  return profileSchema.parse(input);
+}
+const carProfile = parsedProfile("car");
+const truckProfile = parsedProfile("truck");
 
 // 平面座標 [m] で地図を作る (長岡付近)
 const LAT0 = 37.4474, LNG0 = 138.8513;
@@ -211,7 +220,7 @@ describe("避けたいものの罰", () => {
 
   test("λ = 0 (最短距離) でも、避けたいものの罰はかかる", () => {
     const avoid: App.AvoidSettings = { turn: false, signal: true, stop: false };
-    const cost = calculateEdgeCost(edge("straight", true), { ...params, lambda: 0, avoid }, { speed: car });
+    const cost = calculateEdgeCost(edge("straight", true), { ...params, lambda: 0, avoid }, carProfile);
     expect(cost).toBeCloseTo(secondsToCost(AVOID_SECONDS.signal, car));
   });
 });
@@ -232,7 +241,7 @@ describe("経路探索", () => {
     ));
 
   test("考慮しないなら、曲がっても短い経路", () => {
-    const path = pathFind(turnOrStraight(), { ...params, lambda: 0 }, ["a"], ["b"], { speed: car });
+    const path = pathFind(turnOrStraight(), ["a"], ["b"], { ...params, lambda: 0 }, carProfile);
     expect(path).toContain("x_a_x_w");
     expect(countManeuvers(turnOrStraight(), path)).toBeDefined();
   });
@@ -240,7 +249,7 @@ describe("経路探索", () => {
   test("曲がるのを考慮するなら、長くてもまっすぐな経路 (最短距離のときも)", () => {
     const graph = turnOrStraight();
     const avoid: App.AvoidSettings = { turn: true, signal: false, stop: false };
-    const path = pathFind(graph, { ...params, lambda: 0, avoid }, ["a"], ["b"], { speed: car });
+    const path = pathFind(graph, ["a"], ["b"], { ...params, lambda: 0, avoid }, carProfile);
     expect(path).toContain("x_a_x_p1");
     expect(countManeuvers(graph, path).turns).toBe(0);
   });
@@ -261,11 +270,11 @@ describe("経路探索", () => {
 
   test("信号を考慮するなら、少し長くても信号の無い経路", () => {
     const graph = signalOrNot();
-    const shortest = pathFind(graph, { ...params, lambda: 0 }, ["a"], ["b"], { speed: car });
+    const shortest = pathFind(graph, ["a"], ["b"], { ...params, lambda: 0 }, carProfile);
     expect(countManeuvers(graph, shortest).signals).toBe(1);
 
     const avoid: App.AvoidSettings = { turn: false, signal: true, stop: false };
-    const path = pathFind(graph, { ...params, lambda: 0, avoid }, ["a"], ["b"], { speed: car });
+    const path = pathFind(graph, ["a"], ["b"], { ...params, lambda: 0, avoid }, carProfile);
     expect(countManeuvers(graph, path).signals).toBe(0);
     expect(path).toContain("x_a_x_w");
   });
@@ -276,7 +285,7 @@ describe("経路探索", () => {
       { a: [0, -60], x: [0, 0], w: [-100, 0], e: [100, 0], wn: [-100, 100], en: [100, 100], t: [0, 100], b: [0, 160] },
       [["a", "x"], ["x", "w", "wn", "t"], ["x", "e", "en", "t"], ["t", "b"]],
     ));
-    const path = pathFind(graph, params, ["a"], ["b"], { speed: car, turnPenaltySeconds: MODE_PROFILES.truck.turnPenaltySeconds });
+    const path = pathFind(graph, ["a"], ["b"], params, truckProfile);
     expect(path).toContain("x_a_x_w");
     expect(countManeuvers(graph, path).rightTurns).toBe(0);
   });

@@ -1,15 +1,31 @@
 import { describe, expect, test } from "vitest";
+import type z from "zod";
 import {
   hasCenterLine, segmentSpeedKmh, travelTimeFactor, travelTimeSeconds, type SpeedProfile,
 } from "../../src/routes/api/path-find/travel_speed";
 import { parseLanes, parseMaxspeed } from "../../src/lib/osm/graph";
 import { MODE_PROFILES } from "../../src/lib/mode_profiles";
+import { profileSchema } from "../../src/routes/api/path-find/query";
 import { transformOSMMapToOSMGraph } from "../../src/lib/osm/graph";
 import { pathFind } from "../../src/routes/api/path-find/path_finder";
 
-const car = MODE_PROFILES.car.speed;
-const truck = MODE_PROFILES.truck.speed;
-const walk = MODE_PROFILES.walk.speed;
+type ModeProfile = (typeof MODE_PROFILES)[keyof typeof MODE_PROFILES];
+
+/** 表示名と既定の重みを除いて方案として parse する */
+function parsed(profile: ModeProfile, overrides: Partial<z.input<typeof profileSchema>> = {}) {
+  const { name: _name, defaultParameters: _defaultParameters, ...rest } = profile;
+  return profileSchema.parse({ ...rest, ...overrides });
+}
+
+const carProfile = parsed(MODE_PROFILES.car);
+const truckProfile = parsed(MODE_PROFILES.truck);
+const walkProfile = parsed(MODE_PROFILES.walk);
+// 距離だけで比べるため、一定速度の車プロファイルを使う
+const noSpeedCarProfile = parsed(MODE_PROFILES.car, { speed: { kind: "constant", kmh: 60 } });
+
+const car = carProfile.speed;
+const truck = truckProfile.speed;
+const walk = walkProfile.speed;
 
 describe("parseMaxspeed / parseLanes", () => {
   test("数値と単位付きの値を km/h に直す", () => {
@@ -141,16 +157,16 @@ describe("pathFind: 車系は所要時間で、徒歩は距離で経路を選ぶ
   const params = { ...MODE_PROFILES.car.defaultParameters, lambda: 0.001 };
 
   test("車は遠回りでも速い幹線を選ぶ", () => {
-    expect(pathFind(graph(), params, ["A"], ["B"], { speed: car })).toEqual(["AC", "CB"]);
+    expect(pathFind(graph(), ["A"], ["B"], params, carProfile)).toEqual(["AC", "CB"]);
   });
   test("λ = 0 (速さの端) なら、車でも距離の短い住宅地の道を選ぶ", () => {
-    expect(pathFind(graph(), { ...params, lambda: 0 }, ["A"], ["B"], { speed: car })).toEqual(["AB"]);
+    expect(pathFind(graph(), ["A"], ["B"], { ...params, lambda: 0 }, carProfile)).toEqual(["AB"]);
   });
   test("想定速度を渡さない (従来) と、短い住宅地の道を選ぶ", () => {
-    expect(pathFind(graph(), params, ["A"], ["B"])).toEqual(["AB"]);
+    expect(pathFind(graph(), ["A"], ["B"], params, noSpeedCarProfile)).toEqual(["AB"]);
   });
   test("徒歩 (速度一定) は距離で選ぶので短い方", () => {
-    const profile: SpeedProfile = walk;
-    expect(pathFind(graph(), params, ["A"], ["B"], { speed: profile })).toEqual(["AB"]);
+    const profile: SpeedProfile = walkProfile.speed;
+    expect(pathFind(graph(), ["A"], ["B"], params, walkProfile)).toEqual(["AB"]);
   });
 });

@@ -1,15 +1,12 @@
 import { transientSplit } from '$lib/transient-split';
 import { calculateEdgeCost, pathFind } from './path_finder';
 import { largestComponentEdges } from '$lib/utils/graph';
-import { MODE_PROFILES } from '$lib/mode_profiles';
-import type { ModeId, ModeProfile } from '$lib/mode_rules';
 import { collectRoadJunctions, detectSharpTurnsOnPath } from '$lib/sharp_turn';
 import { CrossConvert } from '$lib/cross_transform';
 import { transformOSMMapToOSMGraph } from '$lib/osm/graph';
 import { fold2DegreeEdges } from '$lib/fold2degree';
 
 import { getOsmDataFetcher } from '$lib/osm';
-import { trimOSMDataByMode, trimOSMDataByWayHighway } from '$lib/osm/osm-data';
 import { distanceOf } from '$lib/utils/haversine';
 import { travelTimeSeconds } from './travel_speed';
 import { applyGsiWidthsToSegments, GsiRoadIndex, isPassableByWidth, measureSegmentsWidthCoverage } from '$lib/road_width';
@@ -30,6 +27,9 @@ import { buildInformationGraph } from './infoGraph';
 import { formatPathScores, summarizePathScores, type IntersectionViewParts, type PathScoreSummary } from '$lib/path_scores';
 import { buildPathDetail, formatPathDetailLines, logPathDetail, type PathDetail } from '$lib/path_detail';
 import { env } from "$env/dynamic/private";
+import type z from 'zod';
+import type { pathFindReqSchema } from './query';
+import { trimOSMDataByMode } from '../../../lib/mode_rules';
 import { countManeuvers } from '$lib/avoid';
 
 /**
@@ -131,7 +131,7 @@ export function pathToCoordinates(mapData: App.SearchGraph, edgeIds: App.EdgeId[
     return res;
 }
 
-function calcTotalDistance(path: App.Coordinate[]) {
+export function calcTotalDistance(path: App.Coordinate[]) {
     if (path.length === 0)
         return 0;
 
@@ -149,31 +149,22 @@ function calcTotalDistance(path: App.Coordinate[]) {
 }
 
 /**
- * @param wayHighway 通行できる highway 種別 (mode を指定した場合は使わない)
- * @param mode 移動モード。指定した場合、通行可否・一方通行の扱いは mode_rules.ts のルールで決まる
+ * @param req 始点・終点・探索パラメータ・移動モードの profile
  */
 export async function doPathFind(
     reqCtx: RequestContext,
-    begin: App.Coordinate,
-    end: App.Coordinate,
-    parameters: App.SearchParameters,
-    wayHighway: string[],
-    mode?: ModeId,
+    req: z.infer<typeof pathFindReqSchema>,
 ): Promise<PathFindResult> {
-    if (!begin || !end) {
+    if (!req.begin || !req.end) {
         throw new Error("始点と終点を指定してください");
     }
 
-    const bbox = getBoundaryBox(begin, end);
+    const bbox = getBoundaryBox(req.begin, req.end);
     const rawOsmData = await reqCtx.measureAsync("osmFetch", () => getOsmDataFetcher().fetch(bbox));
-    const profile = mode ? MODE_PROFILES[mode] : undefined;
-    // mode 指定時はモードのルールで、未指定時は従来どおり highway 種別だけで絞り込む
-    const osmData = profile
-        ? reqCtx.measure("trim", () => trimOSMDataByMode(rawOsmData, profile))
-        : reqCtx.measure("trim", () => trimOSMDataByWayHighway(rawOsmData, wayHighway));
+    const osmData = reqCtx.measure("trim", () => trimOSMDataByMode(rawOsmData, req.profile));
     // グラフは 1 回だけ構築してパス間で共有する。
     // 幅員の補完と視界の反映はパスごとに共有グラフの複製へ適用する (searchWithWidths)。
-    // 狭い道は削除せず、探索時に幅の下限で無視する (path_finder の minRoadWidth)。
+    // 狭い道は削除せず、探索時に幅の下限で無視する (path_finder の minRoadWidthLimit)。
     const osmGraph = reqCtx.measure("transform", () => transformOSMMapToOSMGraph(osmData));
     const converted = reqCtx.measure("crossConvert", () => CrossConvert(osmGraph));
     if (converted instanceof Error) {
@@ -194,13 +185,13 @@ export async function doPathFind(
     const startedAt = Date.now();
     const tiles = new Map<string, GsiTile>();
     const addTiles = (list: GsiTile[]) => list.forEach((tile) => tiles.set(tileKey(tile), tile));
-    reqCtx.measure("tilesAlong", () => addTiles(tilesAlongPath([begin])));
-    reqCtx.measure("tilesAlong", () => addTiles(tilesAlongPath([end])));
+    reqCtx.measure("tilesAlong", () => addTiles(tilesAlongPath([req.begin])));
+    reqCtx.measure("tilesAlong", () => addTiles(tilesAlongPath([req.end])));
     const deadline = Date.now() + GSI_FETCH_BUDGET_MS;
     // PLATEAU の建物 (交差点の見通し) も同じように、経路が通る 3 次メッシュだけを取得する
     const plateauEnabled = isPlateauEnabled();
     const meshes = new Set<string>(plateauEnabled
-        ? reqCtx.measure("meshesAlong", () => [...meshesAlongPath([begin]), ...meshesAlongPath([end])])
+        ? reqCtx.measure("meshesAlong", () => [...meshesAlongPath([req.begin]), ...meshesAlongPath([req.end])])
         : []);
     const plateauDeadline = Date.now() + PLATEAU_FETCH_BUDGET_MS;
     const plateauFetcher = getPlateauFetcher();
@@ -226,7 +217,7 @@ export async function doPathFind(
                 )
                 : Promise.resolve(null),
         ]);
-        ({ result, scores, detail } = searchWithWidths(reqCtx, { begin, end, parameters, profile, searchGraph, viewOsmGraph: osmGraph, rawOsmData, bbox }, gsiSegments, obstacles));
+        ({ result, scores, detail } = searchWithWidths(reqCtx, req, { searchGraph, viewOsmGraph: osmGraph, rawOsmData, bbox }, gsiSegments, obstacles));
         if (!result.found) break;
 
         const coords = result.coords;
@@ -288,10 +279,6 @@ export async function doPathFind(
 export const MAX_GSI_PASSES = 3;
 
 type SearchContext = {
-    begin: App.Coordinate;
-    end: App.Coordinate;
-    parameters: App.SearchParameters;
-    profile: ModeProfile | undefined;
     /**
      * 構築済みの探索用グラフ。パス間で共有し、毎パス複製してから変更するため壊れない。
      */
@@ -313,7 +300,8 @@ type SearchContext = {
  */
 function searchWithWidths(
     reqCtx: RequestContext,
-    { begin, end, parameters, profile, searchGraph, viewOsmGraph, rawOsmData, bbox }: SearchContext,
+    req: z.infer<typeof pathFindReqSchema>,
+    { searchGraph, viewOsmGraph, rawOsmData, bbox }: SearchContext,
     gsiSegments: GsiRoadSegment[],
     obstacles: PlateauObstacleMap | null = null,
 ): { result: PathFindResult; scores?: PathScoreSummary; detail?: PathDetail } {
@@ -353,7 +341,7 @@ function searchWithWidths(
     // 最大連結成分のエッジだけを吸着の候補にする。
     // 幅の下限より狭い辺は探索で使わないため、連結成分の計算からも除く。
     const mainEdges = reqCtx.measure("component", () => {
-        const minRoadWidth = profile?.minRoadWidth;
+        const minRoadWidth = req.profile.minRoadWidthLimit;
         const passableEdges = Object.fromEntries(
             Object.entries(mapData.edges).filter(([, edge]) =>
                 !("segments" in edge) || isPassableByWidth(edge.segments, edge.direction, minRoadWidth)),
@@ -361,14 +349,14 @@ function searchWithWidths(
         return largestComponentEdges({ nodes: mapData.nodes, edges: passableEdges });
     });
     const { beginNodeId, endNodeId } = reqCtx.measure("split", () => ({
-        beginNodeId: transientSplit(mapData, begin, mainEdges),
-        endNodeId: transientSplit(mapData, end, mainEdges),
+        beginNodeId: transientSplit(mapData, req.begin, mainEdges),
+        endNodeId: transientSplit(mapData, req.end, mainEdges),
     }));
 
     // 吸着先が遠すぎる場合 (近くの道が道路網から切り離されている場合など) は、間違った経路を返さず「到達できない」とする
     const snapDistance = {
-        begin: distanceOf(begin, mapData.nodes[beginNodeId].coordinate),
-        end: distanceOf(end, mapData.nodes[endNodeId].coordinate),
+        begin: distanceOf(req.begin, mapData.nodes[beginNodeId].coordinate),
+        end: distanceOf(req.end, mapData.nodes[endNodeId].coordinate),
     };
     if (snapDistance.begin > MAX_SNAP_DISTANCE_M) {
         return {
@@ -389,15 +377,7 @@ function searchWithWidths(
         };
     }
 
-    const searchOptions = {
-        ignoreOneway: profile?.ignoreOneway,
-        highwayCostFactor: profile?.highwayCostFactor,
-        scoring: profile?.scoring,
-        speed: profile?.speed,
-        minRoadWidth: profile?.minRoadWidth,
-        turnPenaltySeconds: profile?.turnPenaltySeconds,
-    };
-    const pathEdges = reqCtx.measure("pathFind", () => pathFind(mapData, parameters, [beginNodeId], [endNodeId], searchOptions));
+    const pathEdges = reqCtx.measure("pathFind", () => pathFind(mapData, [beginNodeId], [endNodeId], req.parameters, req.profile));
     if (pathEdges.length <= 0) {
         return {
             result: {
@@ -411,9 +391,9 @@ function searchWithWidths(
     const pathNodes = reqCtx.measure("pathNodes", () => pathToNodeIds(mapData, pathEdges, beginNodeId));
     const infoGraph = reqCtx.measure("infoGraph", () => buildInformationGraph(mapData, pathEdges, beginNodeId));
 
-    // 急カーブの検出 (mode 未指定時は車と同じ基準 (道の基準値のみ) で検出する)
+    // 急カーブの検出
     // 交差点は絞り込む前のデータで判定する (モードで外れた道との交差点も区切るため)
-    const sharpTurnMinRadius = profile ? profile.sharpTurnMinRadius : 0;
+    const sharpTurnMinRadius = req.profile.sharpTurnMinRadius;
     const junctions = sharpTurnMinRadius === undefined
         ? new Set<string>()
         : reqCtx.measure("roadJunctions", () => collectRoadJunctions(rawOsmData));
@@ -433,9 +413,7 @@ function searchWithWidths(
         });
         return {
             widthCoverage: measureSegmentsWidthCoverage(segments),
-            totalTime: profile
-                ? travelTimeSeconds(profile.speed, segments.map((s) => ({ ...s, distance: distanceOf(s.begin_coordinate, s.end_coordinate) })))
-                : null,
+            totalTime: travelTimeSeconds(req.profile.speed, segments.map((s) => ({ ...s, distance: distanceOf(s.begin_coordinate, s.end_coordinate) }))),
         };
     });
     const totalDistance = reqCtx.measure("distance", () => calcTotalDistance(pathCoords));
@@ -454,7 +432,7 @@ function searchWithWidths(
     };
     // 辺・ノードごとの詳細は行数が多いので、Tracing が有効なとき (requestId がある) か PATH_DETAIL_LOG=1 のときだけ作る
     const detail = reqCtx.requestId !== undefined || isPathDetailLogEnabled()
-        ? buildPathDetail(mapData, pathEdges, pathNodes, intersectionParts, (edge) => calculateEdgeCost(edge, parameters, searchOptions))
+        ? buildPathDetail(mapData, pathEdges, pathNodes, intersectionParts, (edge) => calculateEdgeCost(edge, req.parameters, req.profile))
         : undefined;
     return { result, scores: summarizePathScores(mapData, pathEdges, intersectionParts), detail };
 }
