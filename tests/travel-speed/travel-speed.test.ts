@@ -4,7 +4,7 @@ import {
   hasCenterLine, segmentSpeedKmh, travelTimeFactor, travelTimeSeconds, type SpeedProfile,
 } from "../../src/routes/api/path-find/travel_speed";
 import { parseLanes, parseMaxspeed } from "../../src/lib/osm/graph";
-import { MODE_PROFILES } from "../../src/routes/api/path-find/mode_profiles";
+import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { profileSchema } from "../../src/routes/api/path-find/query";
 import { transformOSMMapToOSMGraph } from "../../src/lib/osm/graph";
 import { pathFind } from "../../src/routes/api/path-find/path_finder";

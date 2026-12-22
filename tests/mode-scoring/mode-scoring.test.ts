@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { scoreMix, scoreWidth } from "../../src/lib/mode_scoring";
-import { MODE_IDS, MODE_PROFILES } from "../../src/routes/api/path-find/mode_profiles";
+import { MODE_IDS, MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { profileSchema } from "../../src/routes/api/path-find/query";
 import { CalculateCost } from "../../src/lib/cost_calculator";
 import { pathFind } from "../../src/routes/api/path-find/path_finder";

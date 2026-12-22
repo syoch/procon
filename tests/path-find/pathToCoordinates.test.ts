@@ -368,7 +368,7 @@ import { CrossConvert } from "../../src/lib/cross_transform";
 import { fold2DegreeEdges } from "../../src/lib/fold2degree";
 import { pathFind } from "../../src/routes/api/path-find/path_finder";
 import { profileSchema } from "../../src/routes/api/path-find/query";
-import { MODE_PROFILES } from "../../src/routes/api/path-find/mode_profiles";
+import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 
 const { name: _name, defaultParameters: _defaultParameters, ...carProfileInput } = MODE_PROFILES.car;
 const CAR_PROFILE = profileSchema.parse(carProfileInput);

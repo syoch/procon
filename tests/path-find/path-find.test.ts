@@ -35,7 +35,7 @@ vi.mock("../../src/lib/plateau/plateau-fetcher", () => ({ fetchPlateauMesh: vi.f
 import { doPathFind, MAX_SNAP_DISTANCE_M } from "../../src/routes/api/path-find/pathFind";
 import { getBoundaryBox } from "../../src/lib/osm/path-boundary";
 import { tilesAlongPath, tilesForBoundary } from "../../src/lib/gsi";
-import { MODE_PROFILES } from "../../src/routes/api/path-find/mode_profiles";
+import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { profileSchema } from "../../src/routes/api/path-find/query";
 import type { GsiRoadSegment } from "../../src/lib/gsi/parse";
 import { coordinateToMesh, VIEW_HEIGHT_M, type PlateauObstacleMap } from "../../src/lib/plateau";

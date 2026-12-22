@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { MODE_IDS, MODE_PROFILES } from "../../src/routes/api/path-find/mode_profiles";
-import { isAccessible, parseDimension, resolveModeOneway, trimOSMDataByMode } from "../../src/routes/api/path-find/mode_rules";
+import { MODE_IDS, MODE_PROFILES } from "../../src/lib/mode_profiles";
+import { isAccessible, parseDimension, resolveModeOneway, trimOSMDataByMode } from "../../src/lib/mode_rules";
 import { profileSchema } from "../../src/routes/api/path-find/query";
 import { pathFind } from "../../src/routes/api/path-find/path_finder";
 

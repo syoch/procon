@@ -11,8 +11,8 @@
  * - 自動車の大きさの上限 (幅2.5m・高さ3.8m): 道路運送車両の保安基準 第2条
  */
 
-import { trimOSMDataByWay } from "../../../lib/osm/osm-data";
-import type { profileSchema } from "./query";
+import { trimOSMDataByWay } from "./osm/osm-data";
+import type { profileSchema } from "../routes/api/path-find/query";
 import type z from "zod";
 
 export type ModeId = "walk" | "bicycle" | "car" | "motorcycle" | "truck";

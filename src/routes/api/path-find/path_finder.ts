@@ -53,7 +53,7 @@ export function calculateEdgeCost(
   let view_score = edge.view_score;
   let width_score = edge.width_score;
   let mix_score = edge.mix_score;
-  let distance = calculateEdgeLength(edge, profile.highwayCostFactors, profile.speed);
+  let distance = calculateEdgeLength(edge, profile.highwayCostFactor, profile.speed);
 
   const lambda = params.lambda;
   const a1 = params.view_score_weight;

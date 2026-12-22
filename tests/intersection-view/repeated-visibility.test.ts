@@ -47,7 +47,7 @@ vi.mock("../../src/lib/intersection_view", async (importOriginal) => {
 
 import { doPathFind } from "../../src/routes/api/path-find/pathFind";
 import { profileSchema } from "../../src/routes/api/path-find/query";
-import { MODE_PROFILES } from "../../src/routes/api/path-find/mode_profiles";
+import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { RequestContext } from "../../src/lib/tracing/requestContext";
 import { coordinateToMesh } from "../../src/lib/plateau";
 

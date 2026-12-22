@@ -6,7 +6,7 @@ const { doPathFind } = vi.hoisted(() => ({ doPathFind: vi.fn() }));
 vi.mock("../../src/routes/api/path-find/pathFind", () => ({ doPathFind }));
 
 import { POST } from "../../src/routes/api/path-find/+server";
-import { MODE_PROFILES } from "../../src/routes/api/path-find/mode_profiles";
+import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { profileSchema } from "../../src/routes/api/path-find/query";
 
 /** profileSchema に無い name / defaultParameters を除いてから parse する */

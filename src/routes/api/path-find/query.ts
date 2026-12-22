@@ -59,7 +59,7 @@ export const profileSchema = z.strictObject({
 
   // highway 種別事にかけるコスト倍率
   // 避けたい道の指定で使う
-  highwayCostFactors: z.record(z.string(), z.number()).default({}),
+  highwayCostFactor: z.record(z.string(), z.number()).default({}),
 
 
   // 参照する access 系タグのリスト

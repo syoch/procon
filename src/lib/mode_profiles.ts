@@ -9,7 +9,7 @@
 
 import type z from "zod";
 import type { ModeId } from "./mode_rules";
-import type { paramsSchema, profileSchema, scoringSchema } from "./query";
+import type { paramsSchema, profileSchema, scoringSchema } from "../routes/api/path-find/query";
 
 /**
  * 自動車が通る一般的な道路
@@ -183,7 +183,7 @@ export const MODE_PROFILES: Record<
     // service (駐車場・施設内の道) は通れるが割高、track (農道・林道) は舗装されていれば通れるが割高
     highways: new Set([...MOTOR_ROADS, "service"]),
     pavedOnlyHighways: new Set(["track"]),
-    highwayCostFactors: MOTOR_COST_FACTOR,
+    highwayCostFactor: MOTOR_COST_FACTOR,
     conditionalHighways: new Set(),
     accessKeys: ["access", "vehicle", "motor_vehicle", "motorcar"],
     allowMotorroad: true,
@@ -204,7 +204,7 @@ export const MODE_PROFILES: Record<
     // track / service の扱いは車と同じ
     highways: new Set([...MOTOR_ROADS, "service"]),
     pavedOnlyHighways: new Set(["track"]),
-    highwayCostFactors: MOTOR_COST_FACTOR,
+    highwayCostFactor: MOTOR_COST_FACTOR,
     conditionalHighways: new Set(),
     accessKeys: ["access", "vehicle", "motor_vehicle", "motorcycle"],
     allowMotorroad: true,
@@ -227,7 +227,7 @@ export const MODE_PROFILES: Record<
 
     // track (農道・林道) は舗装されていても通れない。service (配送先の敷地など) は通れるが割高
     highways: new Set([...MOTOR_ROADS.filter((h) => h !== "living_street"), "service"]),
-    highwayCostFactors: { service: 2 },
+    highwayCostFactor: { service: 2 },
     conditionalHighways: new Set(),
     accessKeys: ["access", "vehicle", "motor_vehicle", "hgv"],
     allowMotorroad: true,

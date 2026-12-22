@@ -30,7 +30,7 @@ import { buildPathDetail, formatPathDetailLines, logPathDetail, type PathDetail 
 import { env } from "$env/dynamic/private";
 import type z from 'zod';
 import type { pathFindReqSchema, profileSchema } from './query';
-import { trimOSMDataByMode } from './mode_rules';
+import { trimOSMDataByMode } from '../../../lib/mode_rules';
 
 /**
  * 始点・終点を道に吸着したときに許すずれの上限 [m]

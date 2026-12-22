@@ -4,7 +4,7 @@ import { classifyTurn, DEFAULT_TURN_PENALTY_SECONDS, secondsToCost } from "../..
 import { CrossConvert } from "../../src/lib/cross_transform";
 import { fold2DegreeEdges } from "../../src/lib/fold2degree";
 import { calculateEdgeCost, pathFind } from "../../src/routes/api/path-find/path_finder";
-import { MODE_PROFILES } from "../../src/routes/api/path-find/mode_profiles";
+import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { profileSchema } from "../../src/routes/api/path-find/query";
 import type { SpeedProfile } from "../../src/routes/api/path-find/travel_speed";
 
@@ -202,7 +202,7 @@ describe("道のコスト (λ = 0)", () => {
       view_score: 0, width_score: 0, mix_score: 0,
       segments: [{ begin_coordinate: a, end_coordinate: b, highway, width: null, sidewalk: null, maxspeed: null, lanes: null, tags: {} }],
     } as App.ComputedEdge);
-    const options = parsed(MODE_PROFILES.car, { highwayCostFactors: { service: 2 } });
+    const options = parsed(MODE_PROFILES.car, { highwayCostFactor: { service: 2 } });
     const noSafety = { ...params, lambda: 0 };
     // 生活道路 (30km/h) は時間換算で 2 倍、service は倍率でさらに 2 倍になるはずだが、λ = 0 ではどちらも 100m
     expect(calculateEdgeCost(road("residential"), noSafety, options)).toBeCloseTo(100, 0);
