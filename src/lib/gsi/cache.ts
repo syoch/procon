@@ -14,7 +14,8 @@ function getGsiCacheDir(): string {
     if (!cacheDir) {
         throw new Error("OSM_CACHE_DIR 環境変数が設定されていません");
     }
-    return join(cacheDir, "gsi");
+    // 旧データ (道路中心線 experimental_rdcl) のキャッシュ (gsi/) と混ざらないよう、地理院地図Vector は別の場所に置く
+    return join(cacheDir, "gsi-bvmap");
 }
 
 function encodeFilename(tile: GsiTile): string {

@@ -2,7 +2,10 @@ import type { DataFetcher } from "$lib/utils/cache";
 import type { Boundary } from "../osm/boundary";
 import { type GsiRoadSegment } from "./parse";
 
-/** 国土地理院の道路中心線タイルのズームレベル (提供されているのは 16 のみ) */
+/**
+ * 国土地理院の地理院地図Vector のタイルのズームレベル
+ * 道路中心線の幅員区分 (rnkWidth) が入っていることを確かめたズーム 16 を使う (旧データの道路中心線タイルと同じ)
+ */
 export const GSI_TILE_ZOOM = 16;
 /** 同時に取得するタイル数の上限 (国土地理院のサーバーに一度に大量のリクエストを送らないため) */
 const MAX_CONCURRENT_FETCHES = 4;
