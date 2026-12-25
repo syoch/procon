@@ -1,56 +1,36 @@
-export type PerfMeasurement = {
-    entries: {
-        name: string;
-        startTime: number;
-        endTime: number;
-        userDuration?: number;
-        systemDuration?: number;
-    }[],
-    start: number,
-    end: number
-};
+import z from "zod";
 
+export const perfMeasurementSchema = z.strictObject({
+    entries: z.array(z.strictObject({
+        name: z.string(),
+        startTime: z.number(),
+        endTime: z.number(),
+        userDuration: z.number().optional(),
+        systemDuration: z.number().optional()
+    })),
+    start: z.number(),
+    end: z.number()
+});
+
+export type PerfMeasurement = z.infer<typeof perfMeasurementSchema>
 export function isPerfMeasurement(perf: any): perf is PerfMeasurement {
-    if (typeof perf !== "object") {
-        return false;
-    }
-    if (!(perf.entries instanceof Array)) {
-        return false;
-    }
-    for (const elem of perf.entries) {
-        if (typeof elem.name !== "string")
-            return false;
-        if (typeof elem.startTime !== "number")
-            return false;
-        if (typeof elem.endTime !== "number")
-            return false;
-        if (elem.userDuration && typeof elem.userDuration !== "number")
-            return false;
-        if (elem.systemDuration && typeof elem.systemDuration !== "number")
-            return false;
-    }
-    if (typeof perf.start !== "number")
-        return false;
-    if (typeof perf.end !== "number")
-        return false;
-
-    return true;
+    return perfMeasurementSchema.safeParse(perf).success;
 }
 
-export type RawBootRecord = {
-    id: string,
-    headHash: string,
-    bootedAt: number
-};
+
+
+export const rawBootRecordSchema = z.strictObject({
+    id: z.string(),
+    headHash: z.string(),
+    bootedAt: z.number()
+});
+
+export type RawBootRecord = z.infer<typeof rawBootRecordSchema>;
 export function isRawBootRecord(info: any): info is RawBootRecord {
-    if (typeof info !== "object") return false;
-
-    if (typeof info.id !== "string") return false;
-    if (typeof info.bootedAt !== "number") return false;
-    if (typeof info.headHash !== "string") return false;
-
-    return true;
+    return rawBootRecordSchema.safeParse(info).success;
 }
+
+
 
 export type BootRecord = {
     id: string,
@@ -58,43 +38,35 @@ export type BootRecord = {
     bootedAt: Date
 };
 
-export type LogLine = {
-    loggedAt: number
-    log: string
-};
+
+
+export const logLineSchema = z.strictObject({
+    loggedAt: z.number(),
+    log: z.string()
+});
+
+export type LogLine = z.infer<typeof logLineSchema>;
 export function isLogLine(info: any): info is LogLine {
-    if (typeof info !== "object") return false;
-    if (typeof info.loggedAt !== "number") return false;
-    if (typeof info.log !== "string") return false;
-
-    return true;
+    return logLineSchema.safeParse(info).success;
 }
 
-export type RawRequestRecord = {
-    id: string
-    requestedAt: number
-    bootId: string
-    method: string
-    url: string
-    perf: PerfMeasurement
-    logs: LogLine[]
-};
+
+
+export const rawRequestRecordSchema = z.strictObject({
+    id: z.string(),
+    requestedAt: z.number(),
+    bootId: z.string(),
+    method: z.string(),
+    url: z.string(),
+    perf: perfMeasurementSchema,
+    logs: z.array(logLineSchema)
+});
+export type RawRequestRecord = z.infer<typeof rawRequestRecordSchema>;
 export function isRawRequestRecord(info: any): info is RawRequestRecord {
-    if (typeof info !== "object") return false;
-
-    if (typeof info.id !== "string") return false;
-    if (typeof info.requestedAt !== "number") return false;
-    if (typeof info.bootId !== "string") return false;
-    if (typeof info.method !== "string") return false;
-    if (typeof info.url !== "string") return false;
-    if (!isPerfMeasurement(info.perf)) return false;
-    if (!(info.logs instanceof Array)) return false;
-    for (const log of info.logs) {
-        if (!isLogLine(log)) return false;
-    }
-
-    return true;
+    return rawRequestRecordSchema.safeParse(info).success;
 }
+
+
 
 export type RequestRecord = {
     id: string
