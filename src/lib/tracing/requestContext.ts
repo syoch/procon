@@ -1,4 +1,5 @@
-import { finishRequest, insertLogLine, insertRequest, isTracingEnabled } from "./database.server";
+import type { RecordingBackend } from ".";
+import { DatabaseRecorder } from "./database.server";
 
 export class RequestContext {
   startTime: number | undefined;
@@ -10,16 +11,15 @@ export class RequestContext {
     systemDuration: number;
   }[];
   requestId: string | undefined;
-  constructor(requestedAt: Date, method: string, url: string) {
+
+  constructor(requestedAt: Date, method: string, url: string, private backend: RecordingBackend = new DatabaseRecorder()) {
     this.startTime = performance.now();
     this.measuredEntries = [];
 
-    if (isTracingEnabled()) {
-      try {
-        this.requestId = insertRequest(requestedAt, method, url, this.startTime);
-      } catch (error) {
-        console.error("Failed to insert request record:", error);
-      }
+    try {
+      this.requestId = this.backend.insertRequest(requestedAt, method, url, this.startTime);
+    } catch (error) {
+      console.error("Failed to insert request record:", error);
     }
   }
 
@@ -32,7 +32,7 @@ export class RequestContext {
     }
 
     try {
-      finishRequest(this.requestId, {
+      this.backend.finishRequest(this.requestId, {
         entries: this.measuredEntries,
         start: this.startTime,
         end: performance.now()
@@ -49,7 +49,7 @@ export class RequestContext {
     }
 
     try {
-      insertLogLine(this.requestId, log);
+      this.backend.insertLogLine(this.requestId, log);
     } catch (error) {
       console.error("Failed to save log line:", error);
     }
