@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { type RawBootRecord, type PerfMeasurement, type RawRequestRecord, type LogLine, isRawBootRecord, isRawRequestRecord, isLogLine } from ".";
+import { type RawBootRecord, type PerfMeasurement, type RawRequestRecord, type LogLine, isRawBootRecord, isRawRequestRecord, isLogLine, type RecordingBackend } from ".";
 import { env } from "$env/dynamic/private";
 
 function getDatabaseLocator(): string | undefined {
@@ -212,4 +212,16 @@ export function finishRequest(requestId: string, performance: PerfMeasurement) {
 
     const query = database.prepare("UPDATE requests SET performance = jsonb(?) WHERE id = ?");
     query.run(JSON.stringify(performance), requestId);
+}
+
+export class DatabaseRecorder implements RecordingBackend {
+    finishRequest(requestId: string, performance: PerfMeasurement): void {
+        finishRequest(requestId, performance);
+    }
+    insertLogLine(requestId: string, log: string): void {
+        insertLogLine(requestId, log);
+    }
+    insertRequest(requestedAt: Date, method: string, url: string, start: number): string | undefined {
+        return insertRequest(requestedAt, method, url, start);
+    }
 }
