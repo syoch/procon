@@ -1,5 +1,11 @@
 import z from "zod";
 
+export interface RecordingBackend {
+    finishRequest(requestId: string, performance: PerfMeasurement): void;
+    insertLogLine(requestId: string, log: string): void;
+    insertRequest(requestedAt: Date, method: string, url: string, start: number): string | undefined;
+}
+
 export const perfMeasurementSchema = z.strictObject({
     entries: z.array(z.strictObject({
         name: z.string(),
