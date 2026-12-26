@@ -1,4 +1,4 @@
-import { finishRequest, insertLogLine, insertRequest, isTracingEnabled } from "./database.server";
+import { finishRequest, insertLogLine, insertRequest } from "./database.server";
 
 export class RequestContext {
   startTime: number | undefined;
@@ -14,12 +14,10 @@ export class RequestContext {
     this.startTime = performance.now();
     this.measuredEntries = [];
 
-    if (isTracingEnabled()) {
-      try {
-        this.requestId = insertRequest(requestedAt, method, url, this.startTime);
-      } catch (error) {
-        console.error("Failed to insert request record:", error);
-      }
+    try {
+      this.requestId = insertRequest(requestedAt, method, url, this.startTime);
+    } catch (error) {
+      console.error("Failed to insert request record:", error);
     }
   }
 
