@@ -62,7 +62,7 @@ export const cacheReadScenario: Scenario = {
     return {
       scenario: "cache-read",
       stages,
-      // 段名は既存のベンチ結果との互換のため requireOSMData のまま
+      // 段名は本番の計測名に合わせて requireOSMData にする
       total: stages.requireOSMData.median,
       info: { cellCount, elementCount, mode: "cache-hit" },
     };

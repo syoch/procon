@@ -31,9 +31,9 @@ global skill（`~/.agents/skills/`）も状況に応じて参照する。
 | 文書 | 内容 |
 |---|---|
 | [`docs/開発フロー.md`](./docs/開発フロー.md) | ブランチ運用・試験用ページの扱い |
-| [`docs/設計/`](./docs/設計/) | グラフモデル、スコアリング、一方通行、キャッシュ、ページ状態、bench ゲート |
+| [`docs/設計/`](./docs/設計/) | グラフモデル、スコアリング、一方通行、キャッシュ、ページ状態、bench 性能評価 |
 | [`infra/README.md`](./infra/README.md) | デプロイ基盤（NixOS nspawn + GitHub Actions） |
-| [`bench/README.md`](./bench/README.md) | ベンチマークの実行と比較 |
+| [`bench/README.md`](./bench/README.md) | ベンチマークの実行 |
 
 実装箇所の状態を列挙した表は保守コストが高いため置きません。
 `git ls-files` / `rg` で見てください。
