@@ -9,13 +9,8 @@ import { cacheReadScenario } from "./scenarios/cache-read";
 import type { Scenario, ScenarioResult } from "./scenarios/types";
 import { readFixtureStats } from "./lib/data";
 import type { Samples } from "./lib/harness";
-import { measureCalibration, type Calibration } from "./lib/reference";
-import {
-  SCHEMA_VERSION,
-  type BenchReport,
-  type Measurement,
-  type ScenarioSummary,
-} from "./lib/report";
+import { measureReference } from "./lib/reference";
+import type { BenchReport, Measurement, ScenarioSummary } from "./lib/report";
 
 // モードごとに測るシナリオはモードを渡して 1 個作る
 const SCENARIOS: Scenario[] = [
@@ -33,7 +28,7 @@ type Options = {
   warmup: number;
   /** 結果をこのパスに JSON で書き出す */
   json?: string;
-  /** 出力を抑える（CI で bench だけ実行して比較に回すとき） */
+  /** 出力を抑える */
   quiet: boolean;
 };
 
@@ -82,7 +77,7 @@ function printUsage() {
   --iterations <n>      実測回数（必須）
   --warmup <n>          暖機回数（必須）
   --scenario <name>     実行するシナリオ (${scenarioNames().join(" / ")}、未指定なら全部)
-  --json <path>         結果を JSON で書き出す（比較スクリプトが読む）
+  --json <path>         結果を JSON で書き出す
   --quiet               標準出力を抑える
   -h, --help            この表示
 
@@ -94,34 +89,22 @@ function printUsage() {
   pnpm bench --iterations 30 --warmup 5 --scenario pipeline
   pnpm bench --iterations 20 --warmup 5 --json /tmp/bench.json --quiet
 
-回帰チェックはここでは行わない。CI が「base と head を同じランナー上で 2 回測って比べる」
-ので、compare.mjs に結果 JSON を渡して判定する。比較は測定項目 ID 単位で行う。
-
-校正ワークロードは開始時と各シナリオの直前に測り、JSON の calibration と
-scenarioCalibration に入れておく。compare.mjs がこれを比べることで「機械の速度が
-変わった」だけの差を検出して、回帰と区別できる。`);
+計測の最初に、アプリに依存しない固定仕事量の基準測定を 1 回出す。
+この値は実行環境の速さの目安として使う。`);
 }
 
 const ms = (value: number) => (Number.isNaN(value) ? "-" : `${value.toFixed(2)}ms`);
 
-/**
- * 校正の測定結果を 1 行で出す。
- *
- * CI は 2 回の計測出力をそのまま `$GITHUB_STEP_SUMMARY` に貼るので、ここにも出しておくと
- * 「機械の速度が 2 回の間で変わっていないか」を成果物だけで判断できる。
- * `label` は「どの直前の校正か」を表す。シナリオ直前のものも 1 行ずつに落とす。
- */
-function printCalibration(calibration: Calibration, label?: string) {
-  const name = label === undefined ? "calibration" : `calibration [${label}]`;
+/** マシン速度の基準を 1 行で出す */
+function printReference(reference: Samples) {
   console.log(
-    `${name}: ${ms(calibration.median)} ` +
-      `(min=${ms(calibration.min)}, max=${ms(calibration.max)}, ${calibration.iterations} 回, ` +
-      `work=${calibration.work})`,
+    `reference: ${ms(reference.median)} ` +
+      `(min=${ms(reference.min)}, max=${ms(reference.max)}, ${reference.iterations} 回)`,
   );
 }
 
-/** 段名は短いが ID は `{シナリオ}/{段}` なので 40 桁で揃える */
-const ID_WIDTH = 40;
+/** 段名はモード込みの ID なので 50 桁で揃える */
+const ID_WIDTH = 50;
 
 function printResult(result: ScenarioResult) {
   const label = result.mode === undefined ? result.scenario : `${result.scenario} [${result.mode}]`;
@@ -140,7 +123,7 @@ function printResult(result: ScenarioResult) {
     `  ${"id".padEnd(ID_WIDTH)}${"median".padStart(10)}${"min".padStart(10)}${"max".padStart(10)}`,
   );
   for (const [stage, samples] of rows) {
-    const id = `${result.scenario}/${stage}`;
+    const id = stageId(result.scenario, result.mode, stage);
     console.log(
       `  ${id.padEnd(ID_WIDTH)}${ms(samples.median).padStart(10)}${ms(samples.min).padStart(10)}${ms(samples.max).padStart(10)}`,
     );
@@ -225,34 +208,17 @@ async function main() {
   }
 
   const results: ScenarioResult[] = [];
-  // 測定項目 ID をキーにした測定値の写像
   const measurements: Record<string, Measurement> = {};
-  // 校正はシナリオより先に測る。フィクスチャを展開した直後でメモリが動いていると、
-  // 校正がメモリを測ることになってしまうため、計測対象に触る前に済ませる。
-  const calibration = await measureCalibration();
-  if (!options.quiet) printCalibration(calibration);
-
-  // シナリオの直前にも校正を測る。開始時の 1 回だけだと「計測の途中でランナーが遅くなった」
-  // ことを検出できない。2026-10-02 の PR #100 では `pipeline` の `fold2DegreeEdges` が
-  // min 50.10ms / median 76.91ms / max 157.93ms（base は min 34.97 / median 47.32 / max 62.59）で、
-  // 最小値も中央値も上がり外れ値も大きくなっていたが、開始時の校正 1 回では語れなかった。
-  const scenarioCalibration: Record<string, Calibration> = {};
+  // 計測対象に触る前に基準測定を済ませる。フィクスチャ展開直後のメモリ状態の影響を避けるため。
+  const reference = await measureReference();
+  if (!options.quiet) printReference(reference);
 
   for (const scenario of selected) {
     const label = scenario.mode === undefined ? scenario.name : `${scenario.name} [${scenario.mode}]`;
-    // 直前の校正を先に取る。シナリオの実行中はメモリが動きっぱなしなので、
-    // シナリオの後に取ると校正がメモリを測ることになってしまう。
-    // 校正はシナリオ単位で持つ（モードが違っても同じ仕事量を測るだけなので）。
-    const before = await measureCalibration();
-    scenarioCalibration[scenario.name] = before;
-    if (!options.quiet) printCalibration(before, `${label} の直前`);
-
     const { value, log } = await withSummarizedOutput(() =>
       scenario.run({ iterations: options.iterations, warmup: options.warmup }),
     );
     results.push(value);
-    // 測定項目の ID と測定値を平坦に並べる。CI が base と head を突き合わせるときの
-    // 共有するのは「ID と測定値」だけで、JSON の他の構造には依存させない。
     for (const [stage, samples] of Object.entries(value.stages)) {
       measurements[stageId(value.scenario, value.mode, stage)] = samples;
     }
@@ -269,11 +235,8 @@ async function main() {
 
   if (options.json) {
     const payload: BenchReport = {
-      schemaVersion: SCHEMA_VERSION,
-      calibration,
-      scenarioCalibration,
+      reference,
       measurements,
-      // シナリオごとの補足（データ規模・合計時間）。比較には使わないので形式を固定しない。
       results: results.map(toScenarioSummary),
     };
     mkdirSync(dirname(options.json), { recursive: true });

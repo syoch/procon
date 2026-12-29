@@ -8,7 +8,7 @@ import type { Scenario, ScenarioResult } from "./types";
  * `splitOSMData` 単体を測る。
  *
  * キャッシュ保存側（新規セル / TTL 失効時）だけで走る処理なので、経路検索のたびに
- * 実行されるわけではない。下の `search` 系シナリオと分けて追えるようにしている。
+ * 実行されるわけではない。`pipeline` シナリオと分けて追えるようにしている。
  *
  * 出力の重複やセル取りこぼしは、このシナリオでは検出できない。
  * 正しさの検証は `tests/osm-cache/split-osm-data.test.ts` の責務。

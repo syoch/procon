@@ -13,7 +13,7 @@ export type ScenarioResult = {
   scenario: string;
   /** モードを使うシナリオは測定したモードを持つ */
   mode?: ModeId;
-  /** 段ごとの実測値。キーは測定項目 ID の `{段}` の部分 */
+  /** 段ごとの実測値。キーは段名 */
   stages: Record<string, Samples>;
   /** 各段の中央値を足したもの [ms] */
   total: number;
