@@ -27,122 +27,119 @@ import type { Scenario } from "./types";
  * 本番では `MAX_GSI_PASSES` 回グラフを作り直すので、グラフ構築と探索の段は
  * 1 パスあたりの値であり、実際には最大その回数倍になる。
  */
-/** 経路探索の特性はモードで変わるので、モードごとに 1 個作る */
-export function pipelineScenario(mode: ModeId): Scenario {
-  return {
-    name: "pipeline",
-    description: "1 回の経路探索（キャッシュ済み）にかかる CPU を段ごとに測る",
-    mode,
-    run({ iterations, warmup }) {
-      const profile = parsedProfile(mode);
-      const parameters = MODE_PROFILES[mode].defaultParameters;
-      const fixture = loadFixture();
-      const boundary = fixtureBoundary();
-      const cellCount = divideBoundary(boundary).length;
+const MODE: ModeId = "car";
 
-      // 始点・終点は最大連結成分上の実ノードから選ぶ。
-      // bbox の補間点だと道から離れ、transientSplit が「エッジの長さがゼロです」で
-      // 警告を出し、pathFind が空振りして時間を計測できなくなる。
-      const probe = buildSearchGraph(trimOSMDataByMode(clone(fixture), profile));
-      const { begin, end } = pickEndpointsOnMainComponent(mainComponentCoordinates(probe));
+export const pipelineScenario: Scenario = {
+  name: "pipeline",
+  description: "1 回の経路探索（キャッシュ済み）にかかる CPU を段ごとに測る",
+  run({ iterations, warmup }) {
+    const profile = parsedProfile(MODE);
+    const parameters = MODE_PROFILES[MODE].defaultParameters;
+    const fixture = loadFixture();
+    const boundary = fixtureBoundary();
+    const cellCount = divideBoundary(boundary).length;
 
-      const recorder = new StageRecorder({ warmup, iterations });
-      let info: Record<string, string | number | boolean> = {};
+    // 始点・終点は最大連結成分上の実ノードから選ぶ。
+    // bbox の補間点だと道から離れ、transientSplit が「エッジの長さがゼロです」で
+    // 警告を出し、pathFind が空振りして時間を計測できなくなる。
+    const probe = buildSearchGraph(trimOSMDataByMode(clone(fixture), profile));
+    const { begin, end } = pickEndpointsOnMainComponent(mainComponentCoordinates(probe));
 
-      for (let i = 0; i < iterations + warmup; i++) {
-        // clone は測定対象ではない。計測の開始位置だけ先へ進めてから測り始める
-        const data = clone(fixture);
-        recorder.reset();
+    const recorder = new StageRecorder({ warmup, iterations });
+    let info: Record<string, string | number | boolean> = {};
 
-        const divided = divideBoundary(boundary);
-        recorder.mark("divideBoundary");
+    for (let i = 0; i < iterations + warmup; i++) {
+      // clone は測定対象ではない。計測の開始位置だけ先へ進めてから測り始める
+      const data = clone(fixture);
+      recorder.reset();
 
-        const simplified = simplifyBoundaries(divided);
-        recorder.mark("simplifyBoundaries");
+      const divided = divideBoundary(boundary);
+      recorder.mark("divideBoundary");
 
-        const split = splitOSMData(divided, [data]);
-        recorder.mark("splitOSMData");
+      const simplified = simplifyBoundaries(divided);
+      recorder.mark("simplifyBoundaries");
 
-        // getOsmDataFetcher の read 側と同じ構造: セルごとのデータを結合してから境界で trim する
-        const merged: App.OSMData = { elements: [] };
-        mergeOSMData(merged, split.map(([, chunk]) => chunk));
-        recorder.mark("mergeOSMData");
+      const split = splitOSMData(divided, [data]);
+      recorder.mark("splitOSMData");
 
-        trimOSMData(merged, boundary);
-        recorder.mark("trimOSMData");
+      // getOsmDataFetcher の read 側と同じ構造: セルごとのデータを結合してから境界で trim する
+      const merged: App.OSMData = { elements: [] };
+      mergeOSMData(merged, split.map(([, chunk]) => chunk));
+      recorder.mark("mergeOSMData");
 
-        const osmData = trimOSMDataByMode(data, profile);
-        recorder.mark("trimOSMDataByMode");
+      trimOSMData(merged, boundary);
+      recorder.mark("trimOSMData");
 
-        const osmGraph = transformOSMMapToOSMGraph(osmData);
-        recorder.mark("transformOSMMapToOSMGraph");
+      const osmData = trimOSMDataByMode(data, profile);
+      recorder.mark("trimOSMDataByMode");
 
-        const crossGraph = CrossConvert(osmGraph);
-        if (crossGraph instanceof Error) throw crossGraph;
-        recorder.mark("CrossConvert");
+      const osmGraph = transformOSMMapToOSMGraph(osmData);
+      recorder.mark("transformOSMMapToOSMGraph");
 
-        const searchGraph = fold2DegreeEdges(crossGraph);
-        if (searchGraph instanceof Error) throw searchGraph;
-        recorder.mark("fold2DegreeEdges");
+      const crossGraph = CrossConvert(osmGraph);
+      if (crossGraph instanceof Error) throw crossGraph;
+      recorder.mark("CrossConvert");
 
-        const mainEdges = largestComponentEdges(searchGraph);
-        recorder.mark("largestComponentEdges");
+      const searchGraph = fold2DegreeEdges(crossGraph);
+      if (searchGraph instanceof Error) throw searchGraph;
+      recorder.mark("fold2DegreeEdges");
 
-        const beginNode = transientSplit(searchGraph, begin, mainEdges);
-        const endNode = transientSplit(searchGraph, end, mainEdges);
-        recorder.mark("transientSplit");
+      const mainEdges = largestComponentEdges(searchGraph);
+      recorder.mark("largestComponentEdges");
 
-        const path = pathFind(searchGraph, [beginNode], [endNode], parameters, profile);
-        recorder.mark("pathFind");
+      const beginNode = transientSplit(searchGraph, begin, mainEdges);
+      const endNode = transientSplit(searchGraph, end, mainEdges);
+      recorder.mark("transientSplit");
 
-        // 段はモードによらず常に測る。急カーブを検出しなくても段の測定値は意味を持つ
-        const junctions = collectRoadJunctions(osmData);
-        recorder.mark("collectRoadJunctions");
+      const path = pathFind(searchGraph, [beginNode], [endNode], parameters, profile);
+      recorder.mark("pathFind");
 
-        const sharpTurnCount =
-          profile.sharpTurnMinRadius === undefined || path.length === 0
-            ? 0
-            : detectSharpTurnsOnPath(searchGraph, path, beginNode, {
-              minRadius: profile.sharpTurnMinRadius,
-              junctions,
-              bounds: boundary,
-            }).length;
-        recorder.mark("detectSharpTurnsOnPath");
+      // 急カーブを検出しなくても段の測定値は意味を持つ
+      const junctions = collectRoadJunctions(osmData);
+      recorder.mark("collectRoadJunctions");
 
-        const segments = path.flatMap((edgeId) =>
-          "segments" in searchGraph.edges[edgeId] ? searchGraph.edges[edgeId].segments : [],
-        );
-        measureSegmentsWidthCoverage(segments);
-        recorder.mark("measureSegmentsWidthCoverage");
+      const sharpTurnCount =
+        profile.sharpTurnMinRadius === undefined || path.length === 0
+          ? 0
+          : detectSharpTurnsOnPath(searchGraph, path, beginNode, {
+            minRadius: profile.sharpTurnMinRadius,
+            junctions,
+            bounds: boundary,
+          }).length;
+      recorder.mark("detectSharpTurnsOnPath");
 
-        if (i === warmup) {
-          info = {
-            mode,
-            cellCount,
-            simplifiedRegionCount: simplified.length,
-            splitChunkCount: split.length,
-            fixtureNodes: fixture.elements.filter((e) => e.type === "node").length,
-            fixtureWays: fixture.elements.filter((e) => e.type === "way").length,
-            searchGraphNodes: Object.keys(searchGraph.nodes).length,
-            searchGraphEdges: Object.keys(searchGraph.edges).length,
-            componentEdges: mainEdges.size,
-            pathLength: path.length,
-            sharpTurnCount,
-          };
-        }
+      const segments = path.flatMap((edgeId) =>
+        "segments" in searchGraph.edges[edgeId] ? searchGraph.edges[edgeId].segments : [],
+      );
+      measureSegmentsWidthCoverage(segments);
+      recorder.mark("measureSegmentsWidthCoverage");
+
+      if (i === warmup) {
+        info = {
+          mode: MODE,
+          cellCount,
+          simplifiedRegionCount: simplified.length,
+          splitChunkCount: split.length,
+          fixtureNodes: fixture.elements.filter((e) => e.type === "node").length,
+          fixtureWays: fixture.elements.filter((e) => e.type === "way").length,
+          searchGraphNodes: Object.keys(searchGraph.nodes).length,
+          searchGraphEdges: Object.keys(searchGraph.edges).length,
+          componentEdges: mainEdges.size,
+          pathLength: path.length,
+          sharpTurnCount,
+        };
       }
+    }
 
-      const stages = recorder.result();
-      return {
-        scenario: "pipeline",
-        mode,
-        stages,
-        total: Object.values(stages).reduce((sum, s) => sum + s.median, 0),
-        info,
-      };
-    },
-  };
-}
+    const stages = recorder.result();
+    return {
+      scenario: "pipeline",
+      stages,
+      total: Object.values(stages).reduce((sum, s) => sum + s.median, 0),
+      info,
+    };
+  },
+};
 
 function buildSearchGraph(osmData: App.OSMData): App.SearchGraph {
   const crossGraph = CrossConvert(transformOSMMapToOSMGraph(osmData));

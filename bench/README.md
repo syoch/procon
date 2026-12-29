@@ -17,7 +17,7 @@
 export OSM_CACHE_DIR=/tmp/procon-osm-cache
 node bench/build.mjs                                   # 先にバンドルする
 node bench/.build/fetch-fixture.mjs                    # 長岡市中心の実データを取りに行く（2 秒程度）
-node bench/.build/bench.mjs --iterations 20 --warmup 5 # 全シナリオを全モードで測る
+node bench/.build/bench.mjs --iterations 20 --warmup 5 # 全シナリオを測る
 node bench/.build/bench.mjs --iterations 20 --warmup 5 --scenario pipeline
 node bench/.build/bench.mjs --iterations 20 --warmup 5 --json /tmp/out.json --quiet
 node bench/.build/bench.mjs --help
@@ -39,13 +39,12 @@ Vite / SvelteKit は通しません。
 
 | シナリオ | 測るもの | 実行される頻度 |
 |---|---|---|
-| `pipeline` | データ層 → グラフ構築 → 経路探索 → 急カーブの 1 検索の CPU 内訳（全モード） | 検索のたび |
+| `pipeline` | データ層 → グラフ構築 → 経路探索 → 急カーブの 1 検索の CPU 内訳 | 検索のたび |
 | `split` | `splitOSMData` 単体 | キャッシュ保存時のみ（新規セル / TTL 失効） |
 | `cache-read` | ファイルキャッシュが全ヒットした状態での OSM 取得 | 検索のたび |
 
-`pipeline` は全モード（`walk` / `bicycle` / `car` / `motorcycle` / `truck`）を測ります。
-モードでグラフの大きさも経路も変わるので（開発機の実測で `searchGraphEdges` が
-11143〜16158 まで変わる）、モードごとに別々の測定項目として持っています。
+`pipeline` はアプリの既定モード `car` で測ります。
+測定モードは `bench/scenarios/pipeline.ts` の定数 1 箇所で決めます。
 
 `cache-read` は本番と同じ `createOsmDataFetcher` を通し、段名は `requireOSMData` です。
 
@@ -57,7 +56,7 @@ Vite / SvelteKit は通しません。
 ## 測定項目 ID
 
 測定項目には ID を付けます。
-ID はモードを使うシナリオでは `{シナリオ}/{モード}/{段}`、使わないシナリオでは `{シナリオ}/{段}` です。
+ID は `{シナリオ}/{段}` です。
 `run.ts` の `stageId()` が組み立てます。
 
 段の名前は文字列で、型では絞りません。
