@@ -6,18 +6,14 @@ import { CrossConvert } from '$lib/cross_transform';
 import { transformOSMMapToOSMGraph } from '$lib/osm/graph';
 import { fold2DegreeEdges } from '$lib/fold2degree';
 
-import { getOsmDataFetcher } from '$lib/osm';
 import { distanceOf } from '$lib/utils/haversine';
 import { travelTimeSeconds } from './travel_speed';
 import { applyGsiWidthsToSegments, GsiRoadIndex, isPassableByWidth, measureSegmentsWidthCoverage } from '$lib/road_width';
 import type { GsiRoadSegment } from '$lib/gsi/parse';
 import { GSI_FETCH_BUDGET_MS, MAX_GSI_TILES, requireGsiRoadSegmentsForTiles, tileKey, tilesAlongPath, type GsiTile } from '$lib/gsi';
-import { getGsiFsCache, getGsiTableCache } from '$lib/gsi/cache';
-import { fetchGsiRoadTile } from '$lib/gsi/gsi-fetcher';
 import { meshesAlongPath, MAX_PLATEAU_MESHES, PLATEAU_FETCH_BUDGET_MS, requirePlateauObstacles, VIEW_HEIGHT_M, type PlateauObstacleMap } from '$lib/plateau';
-import { fetchPlateauMesh, isPlateauEnabled } from '$lib/plateau/plateau-fetcher';
-import { getPlateauFsCache, getPlateauTableCache } from '$lib/plateau/cache';
-import { cachedFetcher, type DataFetcher } from '$lib/utils/cache';
+import { isPlateauEnabled } from '$lib/plateau/plateau-fetcher';
+import { type DataFetcher, type Fetcher } from '$lib/utils/cache';
 import type { PlateauMeshData } from '$lib/plateau/parse';
 import { applyIntersectionVisibility, computeIntersectionVisibility, ObstacleIndex } from '$lib/intersection_view';
 import type { RequestContext } from '$lib/tracing/requestContext';
@@ -31,21 +27,13 @@ import type z from 'zod';
 import type { pathFindReqSchema } from './query';
 import { trimOSMDataByMode } from '../../../lib/mode_rules';
 import { countManeuvers } from '$lib/avoid';
+import type { Boundary } from '$lib/osm/boundary';
 
 /**
  * 始点・終点を道に吸着したときに許すずれの上限 [m]
  * これより遠い道にしか吸着できない場合は、間違った場所への経路を黙って返さないように「到達できない」とする (仮の値)
  */
 export const MAX_SNAP_DISTANCE_M = 200;
-
-let gsiFetcher: DataFetcher<GsiTile, GsiRoadSegment[]> | undefined;
-let plateauFetcher: DataFetcher<string, PlateauMeshData> | undefined;
-
-/** GSI の取得 fetcher。キャッシュは解決済みのものを組み合わせる */
-function getGsiFetcher(): DataFetcher<GsiTile, GsiRoadSegment[]> {
-    gsiFetcher ??= cachedFetcher([getGsiTableCache(), getGsiFsCache()], fetchGsiRoadTile);
-    return gsiFetcher;
-}
 
 /**
  * 経路の辺・ノードごとの詳細を、コンソールにも表で出すか (環境変数 PATH_DETAIL_LOG=1 のとき)
@@ -54,13 +42,6 @@ function getGsiFetcher(): DataFetcher<GsiTile, GsiRoadSegment[]> {
 function isPathDetailLogEnabled(): boolean {
     return env.PATH_DETAIL_LOG === "1";
 }
-
-/** PLATEAU の取得 fetcher。キャッシュは解決済みのものを組み合わせる */
-function getPlateauFetcher(): DataFetcher<string, PlateauMeshData> {
-    plateauFetcher ??= cachedFetcher([getPlateauTableCache(), getPlateauFsCache()], fetchPlateauMesh);
-    return plateauFetcher;
-}
-
 
 /**
  * 経路の辺列から、始点を含むノード列を走行順に復元する。
@@ -154,13 +135,16 @@ export function calcTotalDistance(path: App.Coordinate[]) {
 export async function doPathFind(
     reqCtx: RequestContext,
     req: z.infer<typeof pathFindReqSchema>,
+    osmFetcher: Fetcher<Boundary, App.OSMData>,
+    gsiFetcher: DataFetcher<GsiTile, GsiRoadSegment[]>,
+    plateauFetcher: DataFetcher<string, PlateauMeshData>
 ): Promise<PathFindResult> {
     if (!req.begin || !req.end) {
         throw new Error("始点と終点を指定してください");
     }
 
     const bbox = getBoundaryBox(req.begin, req.end);
-    const rawOsmData = await reqCtx.measureAsync("osmFetch", () => getOsmDataFetcher().fetch(bbox));
+    const rawOsmData = await reqCtx.measureAsync("osmFetch", () => osmFetcher.fetch(bbox));
     const osmData = reqCtx.measure("trim", () => trimOSMDataByMode(rawOsmData, req.profile));
     // グラフは 1 回だけ構築してパス間で共有する。
     // 幅員の補完と視界の反映はパスごとに共有グラフの複製へ適用する (searchWithWidths)。
@@ -194,8 +178,6 @@ export async function doPathFind(
         ? reqCtx.measure("meshesAlong", () => [...meshesAlongPath([req.begin]), ...meshesAlongPath([req.end])])
         : []);
     const plateauDeadline = Date.now() + PLATEAU_FETCH_BUDGET_MS;
-    const plateauFetcher = getPlateauFetcher();
-    const gsiFetcher = getGsiFetcher();
 
     let result: PathFindResult;
     let scores: PathScoreSummary | undefined;

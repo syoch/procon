@@ -8,29 +8,10 @@ import { expect, test, vi } from "vitest";
  * 正しくは、何回探索しても「角度スコア × 見通し度」が 1 回分だけ掛かっているはず。
  */
 
-const { env, osmFetch, requirePlateauObstacles, applyCalls } = vi.hoisted(() => ({
-  env: { OSM_CACHE_DIR: "/tmp/procon-test-cache" } as Record<string, string | undefined>,
-  osmFetch: vi.fn(),
-  requirePlateauObstacles: vi.fn(),
+const { applyCalls } = vi.hoisted(() => ({
   applyCalls: [] as { graph: unknown; viewScoreAfter: number | undefined }[],
 }));
 
-vi.mock("$env/dynamic/private", () => ({ env }));
-vi.mock("../../src/lib/osm", () => ({ getOsmDataFetcher: () => ({ fetch: osmFetch }) }));
-vi.mock("../../src/lib/gsi/gsi-fetcher", () => ({ fetchGsiRoadTile: {} }));
-vi.mock("../../src/lib/gsi", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/gsi")>()),
-  // 幅員は使わない (タイルの集合だけが増えて、探索のやり直しが起きる)
-  requireGsiRoadSegmentsForTiles: async () => [],
-}));
-vi.mock("../../src/lib/plateau/plateau-fetcher", () => ({
-  fetchPlateauMesh: {},
-  isPlateauEnabled: () => true,
-}));
-vi.mock("../../src/lib/plateau", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/lib/plateau")>()),
-  requirePlateauObstacles,
-}));
 // 本物の applyIntersectionVisibility を呼び、呼ばれるたびに対象の辺の view_score を記録する
 vi.mock("../../src/lib/intersection_view", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/lib/intersection_view")>();
@@ -50,6 +31,11 @@ import { profileSchema } from "../../src/routes/api/path-find/query";
 import { MODE_PROFILES } from "../../src/lib/mode_profiles";
 import { RequestContext } from "../../src/lib/tracing/requestContext";
 import { coordinateToMesh } from "../../src/lib/plateau";
+import type { PlateauMeshData } from "../../src/lib/plateau/parse";
+import type { Boundary } from "../../src/lib/osm/boundary";
+import type { GsiTile } from "../../src/lib/gsi";
+import type { GsiRoadSegment } from "../../src/lib/gsi/parse";
+import type { DataFetcher, Fetcher } from "../../src/lib/utils/cache";
 
 const { name: _name, defaultParameters: _defaultParameters, ...carProfileInput } = MODE_PROFILES.car;
 const CAR_PROFILE = profileSchema.parse(carProfileInput);
@@ -91,13 +77,18 @@ const osmData: App.OSMData = {
  */
 const building = [at(-4, 3), at(-1, 3), at(-1, 5), at(-4, 5), at(-4, 3)].flatMap((c) => [c.lng, c.lat]);
 
-osmFetch.mockResolvedValue(osmData);
-requirePlateauObstacles.mockImplementation(async (meshes: string[]) => ({
-  heightM: 1.2,
-  obstacles: [{ ring: building, height: 6 }],
-  // 要求されたメッシュはすべて建物データが取れたものとする
-  coveredMeshes: new Set(meshes),
-}));
+const osmFetcher: Fetcher<Boundary, App.OSMData> = {
+  fetch: async () => structuredClone(osmData),
+};
+// 幅員は使わない (タイルの集合だけが増えて、探索のやり直しが起きる)
+const gsiFetcher: DataFetcher<GsiTile, GsiRoadSegment[]> = {
+  fetch: async () => [],
+  instantFetch: async () => null,
+};
+const plateauFetcher: DataFetcher<string, PlateauMeshData> = {
+  fetch: async () => ({ covered: true, buildings: [{ ring: building, height: 6 }] }),
+  instantFetch: async () => null,
+};
 
 test("前提: T 字路は始点と同じメッシュにあり、1 回目の探索から建物データの範囲に入る", () => {
   const begin = at(-80, 0);
@@ -109,7 +100,7 @@ test("探索をやり直しても、交差点の見通しは view_score に 1 �
   const ctx = new RequestContext(new Date(), "POST", "http://localhost/api/path-find");
   const parameters = { lambda: 1, mix_score_weight: 0.3, view_score_weight: 0.2, width_score_weight: 0.5 };
 
-  const result = await doPathFind(ctx, { begin: at(-80, 0), end: at(3480, 0), parameters, profile: CAR_PROFILE });
+  const result = await doPathFind(ctx, { begin: at(-80, 0), end: at(3480, 0), parameters, profile: CAR_PROFILE }, osmFetcher, gsiFetcher, plateauFetcher);
   expect(result.found).toBe(true);
 
   // 経路の周りのタイルを足して、少なくとも 2 回探索している

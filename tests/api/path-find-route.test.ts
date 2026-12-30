@@ -4,6 +4,10 @@ import { OSMCellLimitError } from "../../src/lib/osm";
 const { doPathFind } = vi.hoisted(() => ({ doPathFind: vi.fn() }));
 
 vi.mock("../../src/routes/api/path-find/pathFind", () => ({ doPathFind }));
+// +server.ts が fetcher を組み立てるときに参照する環境変数
+vi.mock("$env/dynamic/private", () => ({
+  env: { OVERPASS_ENDPOINT: "https://overpass.invalid/api" },
+}));
 
 import { POST } from "../../src/routes/api/path-find/+server";
 import { MODE_IDS, MODE_PROFILES } from "../../src/lib/mode_profiles";
