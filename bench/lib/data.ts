@@ -1,25 +1,22 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { mergeOSMData } from "../../src/lib/osm/osm-data";
 import { divideBoundary, type Boundary } from "../../src/lib/osm/boundary";
 import { clone } from "./harness";
 
+/** 既定の実規模フィクスチャ。OSM_CACHE_DIR で差し替えられる */
+const DEFAULT_FIXTURE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "fixture");
+
 /**
- * フィクスチャは本番の OSM キャッシュと同じディレクトリを直接読む。
+ * フィクスチャは本番の OSM キャッシュと同じ形式のセルファイルを読む。
  *
- * `scripts/fetch-fixture.ts` が `OSM_CACHE_DIR` に書き込むので、セルファイル名も
- * `osm/cache.ts` の `{minLat}-{minLng}-{maxLat}-{maxLng}.json` と同じ形式になる。
- * `cache-read` シナリオはこのセルを実際に `read` する。
+ * 既定はリポジトリに固定した `bench/fixture/` の 8 セルで、
+ * `OSM_CACHE_DIR` を指定するとそのディレクトリを読む。
  */
 function cacheDir(): string {
-  const dir = process.env.OSM_CACHE_DIR;
-  if (dir === undefined || dir === "") {
-    throw new Error(
-      "OSM_CACHE_DIR 環境変数が設定されていません（bench/scripts/fetch-fixture.ts で取得します）",
-    );
-  }
-  return dir;
+  return process.env.OSM_CACHE_DIR || DEFAULT_FIXTURE_DIR;
 }
 
 /** `osm/cache.ts` のセルファイル名。一時ファイルは対象にする */

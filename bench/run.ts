@@ -1,23 +1,13 @@
 import { mkdirSync, writeFileSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { MODE_IDS } from "../src/lib/mode_profiles";
-import type { ModeId } from "../src/lib/mode_rules";
-import { pipelineScenario } from "./scenarios/pipeline";
-import { splitScenario } from "./scenarios/split";
-import { cacheReadScenario } from "./scenarios/cache-read";
+import { osmCacheScenarios } from "./scenarios/osm-cache";
 import type { Scenario, ScenarioResult } from "./scenarios/types";
 import { readFixtureStats } from "./lib/data";
 import type { Samples } from "./lib/harness";
-import { measureReference } from "./lib/reference";
 import type { BenchReport, Measurement, ScenarioSummary } from "./lib/report";
 
-// モードごとに測るシナリオはモードを渡して 1 個作る
-const SCENARIOS: Scenario[] = [
-  ...MODE_IDS.map((mode) => pipelineScenario(mode)),
-  splitScenario,
-  cacheReadScenario,
-];
+const SCENARIOS: Scenario[] = osmCacheScenarios;
 
 type Options = {
   /** 実行するシナリオ名（未指定なら全部） */
@@ -81,34 +71,21 @@ function printUsage() {
   --quiet               標準出力を抑える
   -h, --help            この表示
 
-モードを使うシナリオは 1 回の実行で全モードを測る。
-測定項目 ID はモードを使うシナリオでは {シナリオ}/{モード}/{段} になる。
+測定項目 ID は {シナリオ}/{段} になる。
 
 例:
   pnpm bench --iterations 20 --warmup 5
   pnpm bench --iterations 30 --warmup 5 --scenario pipeline
-  pnpm bench --iterations 20 --warmup 5 --json /tmp/bench.json --quiet
-
-計測の最初に、アプリに依存しない固定仕事量の基準測定を 1 回出す。
-この値は実行環境の速さの目安として使う。`);
+  pnpm bench --iterations 20 --warmup 5 --json /tmp/bench.json --quiet`);
 }
 
 const ms = (value: number) => (Number.isNaN(value) ? "-" : `${value.toFixed(2)}ms`);
 
-/** マシン速度の基準を 1 行で出す */
-function printReference(reference: Samples) {
-  console.log(
-    `reference: ${ms(reference.median)} ` +
-      `(min=${ms(reference.min)}, max=${ms(reference.max)}, ${reference.iterations} 回)`,
-  );
-}
-
-/** 段名はモード込みの ID なので 50 桁で揃える */
+/** 測定項目 ID は 50 桁で揃える */
 const ID_WIDTH = 50;
 
 function printResult(result: ScenarioResult) {
-  const label = result.mode === undefined ? result.scenario : `${result.scenario} [${result.mode}]`;
-  console.log(`\n## ${label}`);
+  console.log(`\n## ${result.scenario}`);
   if (result.info) {
     const info = Object.entries(result.info)
       .map(([k, v]) => `${k}=${v}`)
@@ -123,12 +100,16 @@ function printResult(result: ScenarioResult) {
     `  ${"id".padEnd(ID_WIDTH)}${"median".padStart(10)}${"min".padStart(10)}${"max".padStart(10)}`,
   );
   for (const [stage, samples] of rows) {
-    const id = stageId(result.scenario, result.mode, stage);
+    const id = stageId(result.scenario, stage);
     console.log(
       `  ${id.padEnd(ID_WIDTH)}${ms(samples.median).padStart(10)}${ms(samples.min).padStart(10)}${ms(samples.max).padStart(10)}`,
     );
   }
   console.log(`  ${"total".padEnd(ID_WIDTH)}${ms(result.total).padStart(10)}`);
+  if (result.timing) {
+    const t = result.timing;
+    console.log(`  user=${ms(t.user)} sys=${ms(t.system)} total=${ms(t.total)}`);
+  }
 }
 
 /**
@@ -209,21 +190,17 @@ async function main() {
 
   const results: ScenarioResult[] = [];
   const measurements: Record<string, Measurement> = {};
-  // 計測対象に触る前に基準測定を済ませる。フィクスチャ展開直後のメモリ状態の影響を避けるため。
-  const reference = await measureReference();
-  if (!options.quiet) printReference(reference);
 
   for (const scenario of selected) {
-    const label = scenario.mode === undefined ? scenario.name : `${scenario.name} [${scenario.mode}]`;
     const { value, log } = await withSummarizedOutput(() =>
       scenario.run({ iterations: options.iterations, warmup: options.warmup }),
     );
     results.push(value);
     for (const [stage, samples] of Object.entries(value.stages)) {
-      measurements[stageId(value.scenario, value.mode, stage)] = samples;
+      measurements[stageId(value.scenario, stage)] = samples;
     }
     if (!options.quiet && log.length > 0) {
-      console.log(`\n  ${label} のログ:`);
+      console.log(`\n  ${scenario.name} のログ:`);
       for (const line of log.slice(0, 10)) console.log(line);
       if (log.length > 10) console.log(`    ... 他 ${log.length - 10} 行`);
     }
@@ -235,7 +212,6 @@ async function main() {
 
   if (options.json) {
     const payload: BenchReport = {
-      reference,
       measurements,
       results: results.map(toScenarioSummary),
     };
@@ -245,20 +221,21 @@ async function main() {
   }
 }
 
-/** 測定項目 ID はモードを使うシナリオでは `{シナリオ}/{モード}/{段}` になる */
-function stageId(scenario: string, mode: ModeId | undefined, stage: string): string {
-  return mode === undefined ? `${scenario}/${stage}` : `${scenario}/${mode}/${stage}`;
+/** 測定項目 ID は `{シナリオ}/{段}` になる */
+function stageId(scenario: string, stage: string): string {
+  return `${scenario}/${stage}`;
 }
 
-/** シナリオ名の候補。重複したモードを 1 つにまとめる */
+/** シナリオ名の候補 */
 function scenarioNames(): string[] {
-  return [...new Set(SCENARIOS.map((s) => s.name))];
+  return SCENARIOS.map((s) => s.name);
 }
 
 function toScenarioSummary(result: ScenarioResult): ScenarioSummary {
   return {
-    scenario: result.mode === undefined ? result.scenario : `${result.scenario}/${result.mode}`,
+    scenario: result.scenario,
     total: result.total,
+    ...(result.timing === undefined ? {} : { timing: result.timing }),
     ...(result.info === undefined ? {} : { info: result.info }),
   };
 }

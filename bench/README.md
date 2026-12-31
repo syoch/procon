@@ -1,28 +1,22 @@
 # bench
 
-経路探索 1 回にかかる時間を、段ごとに測る性能評価ツールキットです。
-
-## なぜ必要か
-
-本番の `RequestContext` は OSM 取得段の内訳を計測していません。
-グラフ構築（`CrossConvert` / `fold2DegreeEdges`）、経路探索（`pathFind`）、
-急カーブ判定には計測が入っていません。
-実際測ると 1 検索の CPU の約 88% が可視化されていない状態です。
-このハーネスはその内訳を埋めます。
+OSMCache の取得経路ごとの性能を測るツールキットです。
 設計判断は [`docs/設計/09-bench性能評価.md`](../docs/設計/09-bench性能評価.md) に置いてあります。
 
 ## 使い方
 
 ```bash
-export OSM_CACHE_DIR=/tmp/procon-osm-cache
 node bench/build.mjs                                   # 先にバンドルする
-node bench/.build/fetch-fixture.mjs                    # 長岡市中心の実データを取りに行く（2 秒程度）
-node bench/.build/bench.mjs --iterations 20 --warmup 5 # 全シナリオを全モードで測る
-node bench/.build/bench.mjs --iterations 20 --warmup 5 --scenario pipeline
-node bench/.build/bench.mjs --iterations 20 --warmup 5 --json /tmp/out.json --quiet
+node bench/.build/bench.mjs --iterations 10 --warmup 3 # 全シナリオを測る（固定フィクスチャ）
+node bench/.build/bench.mjs --iterations 10 --warmup 3 --scenario ext-dedup-table
+node bench/.build/bench.mjs --iterations 10 --warmup 3 --json /tmp/out.json --quiet
 node bench/.build/bench.mjs --help
 
-pnpm bench --iterations 20 --warmup 5   # バンドルと実行をまとめて行う
+pnpm bench --iterations 10 --warmup 3   # バンドルと実行をまとめて行う
+
+# 別のキャッシュで測る場合
+export OSM_CACHE_DIR=/tmp/procon-osm-cache
+node bench/.build/fetch-fixture.mjs                    # 長岡市中心の実データを取りに行く
 ```
 
 実測回数と暖機回数には既定値が無いので、測るたびに指定します。
@@ -37,39 +31,45 @@ Vite / SvelteKit は通しません。
 
 ## シナリオ
 
-| シナリオ | 測るもの | 実行される頻度 |
+5 つの本番相当シナリオと、self 側のキャッシュ効果を見る調査シナリオの計 6 つです。
+どのシナリオも 1 イテレーションで同じ 3 つの範囲を 50ms 間隔で送ります。
+
+| 番号 | シナリオ | fetcher の構成 |
 |---|---|---|
-| `pipeline` | データ層 → グラフ構築 → 経路探索 → 急カーブの 1 検索の CPU 内訳（全モード） | 検索のたび |
-| `split` | `splitOSMData` 単体 | キャッシュ保存時のみ（新規セル / TTL 失効） |
-| `cache-read` | ファイルキャッシュが全ヒットした状態での OSM 取得 | 検索のたび |
+| 1 | `ext` | ext fetcher |
+| 2 | `ext-dedup` | ext fetcher + `ongoingDedupedFetcher` |
+| 3 | `ext-dedup-table` | + `TableCache` |
+| 4 | `ext-dedup-table-delayed` | + 遅延付き `TableCache`(16) |
+| 5 | `ext-dedup-table-delayed-switch` | + `switchFetcher` で self fetcher を統合 |
+| 6 | `both-dedup-table-delayed` | 調査: self 側にも重複排除とキャッシュを適用 |
 
-`pipeline` は全モード（`walk` / `bicycle` / `car` / `motorcycle` / `truck`）を測ります。
-モードでグラフの大きさも経路も変わるので（開発機の実測で `searchGraphEdges` が
-11143〜16158 まで変わる）、モードごとに別々の測定項目として持っています。
+ext fetcher と self fetcher は `createMockOSMFetcher` と同じ待ち時間モデルを使います。
+ext fetcher は固定待ち 1550ms・回線速度 16Mbps です。
+self fetcher は固定待ち 120ms・回線速度 288Mbps で、小さいキューとインターネット経由なしの転送を想定しています。
+これらの値は試験用 VM の Overpass へ小／大 2 クエリを投げた実測から、
+応答バイト数と所要時間の差分でフィットしたものです。
+self fetcher の担当領域はフィクスチャの lat 1-4・lng 0-4 のセルです。
+`switchFetcher` はその領域に完全に収まるセルを self fetcher へ送ります。
 
-`cache-read` は本番と同じ `createOsmDataFetcher` を通し、段名は `requireOSMData` です。
+3 つの取得範囲はフィクスチャのセル番号 `[latStart, latEnd)` × `[lngStart, lngEnd)` です。
 
-`pipeline` は GSI の幅員データ（`requireGsiRoadSegmentsForTiles`）を含みません。
-ネットワーク依存のためです。
-本番では幅員で経路が変わると `MAX_GSI_PASSES` 回グラフを作り直します。
-`CrossConvert` と `fold2DegreeEdges` の値は 1 パスあたりなので、実際はその回数倍になります。
+| 取得 | 範囲 | 測定項目 ID の末尾 |
+|---|---|---|
+| 1 | lat 0-3, lng 0-2 | `lat0-3_lng0-2` |
+| 2 | lat 0-2, lng 0-3 | `lat0-2_lng0-3` |
+| 3 | lat 0-4, lng 2-4 | `lat0-4_lng2-4` |
+
+範囲が重なり、リクエストが 50ms ずつずれて飛ぶため、in-flight の重複排除とキャッシュの効果が表れます。
+高速な `TableCache` は 4 セル、遅延付き `TableCache` は 16 セルです。
+遅延付き `TableCache` は read 2ms・save 3ms の固定遅延を挟み、低速なキャッシュ層を再現します。
 
 ## 測定項目 ID
 
-測定項目には ID を付けます。
-ID はモードを使うシナリオでは `{シナリオ}/{モード}/{段}`、使わないシナリオでは `{シナリオ}/{段}` です。
+ID は `{シナリオ}/{取得}` です。
 `run.ts` の `stageId()` が組み立てます。
 
-段の名前は文字列で、型では絞りません。
-
-| 記法 | 用途 |
-|---|---|
-| `recorder.mark("段")` | 1 パスの中の区切りを測る（`pipeline`） |
-| `recorder.measure("段", setup, fn)` | 段だけの処理を暖機込みで繰り返し測る（`split` / `cache-read`） |
-| `recorder.record("段", samples)` | 生のサンプル列を積む（`measure` の内部で使用） |
-
-ID の設計判断は [`docs/設計/09-bench性能評価.md`](../docs/設計/09-bench性能評価.md) に置いてあります。
-
+段の計測には本番と同じ `RequestContext.measureAsync` を使い、トレース DB には書き込みません。
+`runContextIterations` が暖機込みで 3 回の取得を繰り返し、`summarizeContexts` が暖機を除いて中央値にまとめます。
 ## 出力の読み方
 
 - **中央値**を採用します。
@@ -78,12 +78,8 @@ ID の設計判断は [`docs/設計/09-bench性能評価.md`](../docs/設計/09-
   暖機を入れないと JIT の最適化前の回が中央値に混ざります。
 - `min` と `max` の差が大きい段は、最適化前か GC の影響を受けています。
   そのときは `node --cpu-prof` で hot 関数を特定します。
-- 最初に出る行は `fixture: ...` / `node: ...` / `reference: ...` です。
-  `reference:` は段の結果ではなく、機械そのものの速度を測った値です。
-  計測の前に 1 回だけ測るので、シナリオのログと混ざりません。
+- 最初に出る行は `fixture: ...` / `node: ...` です。
 - 計測中の console 出力は要約されます。
-  `transientSplit` はフィクスチャ内の長さゼロの way ごとに「エッジの長さがゼロです」を出します。
-  そのため回数だけまとめて出ます。
 
 ## 結果 JSON
 
@@ -92,24 +88,30 @@ ID の設計判断は [`docs/設計/09-bench性能評価.md`](../docs/設計/09-
 
 | キー | 中身 |
 |---|---|
-| `reference` | 開始時のマシン速度の基準（`median` / `min` / `max` / `iterations` / `total`） |
-| `measurements` | 測定項目 ID -> 測定値（同じ 5 フィールド） |
-| `results` | シナリオごとの補足（データ規模・合計時間） |
+| `measurements` | 測定項目 ID -> 測定値（`median` / `min` / `max` / `iterations` / `total`） |
+| `results` | シナリオごとの補足（取得回数・合計時間・`timing` の user / sys / total） |
+
+`timing` は実測イテレーション全体の合計 [ms] です。
+`user` と `system` は `RequestContext` が `process.cpuUsage` で記録した CPU 時間で、
+`total` は 3 取得の経過時間の合計です。
+シミュレーション待ちはタイマーなので、CPU 時間を見るとキャッシュの処理コストを読み分けられます。
 
 ## フィクスチャ
 
-フィクスチャは**本番の OSM キャッシュと同じディレクトリ**を直接読みます。
-`OSM_CACHE_DIR` にセルファイル一式が入っていれば、それがフィクスチャになります。
+bench の実行には `bench/fixture/` の実規模フィクスチャを既定で使います。
+長岡市中心 4×4 = 16 セルの実データ（合計約 2.8MB）を固定してあり、
+3 取得範囲の和集合である 14 セルをすべて覆います。
+Overpass へアクセスせず再現できます。
+データは OpenStreetMap コントリビューターの提供による ODbL です。
 
 ```
-OSM_CACHE_DIR/
+bench/fixture/
 └── {minLat}-{minLng}-{maxLat}-{maxLng}.json
 ```
 
 セルファイル名が領域を表し、規模もセルから数えられるので manifest は置きません。
-セルファイル名は `osm/cache.ts` の `encodeFilename` と同じ形式にします。
-`cache-read` シナリオはこのセルを実際に `read` するため、
-ファイル名と中身の形式を変えると壊れます。
+`OSM_CACHE_DIR` を指定するとそのディレクトリを代わりに読みます。
+`scripts/fetch-fixture.ts` は `OSM_CACHE_DIR` へ本番と同じ経路でセルを取得します。
 
 `scripts/fetch-fixture.ts` が本番と同じ取得 fetcher を通すので、
 セルの分割・問い合わせ・保存はすべて本番と同じ経路になります。
@@ -136,18 +138,17 @@ bench/
 ├── README.md
 ├── build.mjs                      # esbuild でバンドルする
 ├── env-stub.ts                    # $env/dynamic/private の差し替え
+├── fixture/                       # 実規模の 16 セル（既定フィクスチャ）
 ├── run.ts                         # エントリ。引数解析・計測・出力
 ├── lib/
-│   ├── data.ts                    # フィクスチャ読み込み・始点終点の決定
-│   ├── harness.ts                 # 暖機・反復・中央値集計と StageRecorder
-│   ├── profile.ts                 # モードのプロファイル読み込み
-│   ├── reference.ts               # マシン速度の基準測定
+│   ├── data.ts                    # フィクスチャ読み込み
+│   ├── delayed-cache.ts           # 固定遅延を挟む CacheManager
+│   ├── harness.ts                 # RequestContext による反復・暖機・中央値集計
+│   ├── mock-osm-fetcher.ts        # 固定待ちと回線速度を持つモック fetcher
 │   └── report.ts                  # 結果 JSON の型
 ├── scenarios/
 │   ├── types.ts                   # Scenario と ScenarioResult の型
-│   ├── pipeline.ts                # 1 検索の CPU 内訳
-│   ├── split.ts                   # splitOSMData 単体
-│   └── cache-read.ts              # OSM 取得（キャッシュ全ヒット）
+│   └── osm-cache.ts               # OSMCache の 6 シナリオ
 └── scripts/
     └── fetch-fixture.ts           # OSM_CACHE_DIR にフィクスチャを用意する
 ```
@@ -157,7 +158,3 @@ bench/
 このハーネスは**時間を測るだけ**で、出力の正しさは検証しません。
 `splitOSMData` の重複やセル取りこぼしの検証は
 `tests/osm-cache/split-osm-data.test.ts` の責務なので、そちらに回帰テストを書いてください。
-
-`pipeline` の `pathLength`（情報）が 0 になったら測定が成立していません。
-始点・終点が道から離れ、`transientSplit` が空振りしています。
-`lib/data.ts` の `pickEndpointsOnMainComponent` を見直してください。
