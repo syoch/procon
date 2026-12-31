@@ -6,7 +6,7 @@ import { createOsmDataFetcher } from "../../src/lib/osm/index";
 import { getOsmFsCache } from "../../src/lib/osm/cache";
 import { divideBoundary, type Boundary } from "../../src/lib/osm/boundary";
 import { fixtureBoundary, listFixtureCells, readFixtureCell } from "../lib/data";
-import { StageRecorder } from "../lib/harness";
+import { runContextIterations, summarizeContexts } from "../lib/harness";
 import type { Scenario, ScenarioResult } from "./types";
 
 /**
@@ -48,17 +48,18 @@ export const cacheReadScenario: Scenario = {
     });
     let elementCount = 0;
 
-    const recorder = new StageRecorder({ warmup, iterations });
-    await recorder.measure("requireOSMData", () => {}, async () => {
-      const data = await fetcher.fetch(boundary);
-      elementCount = data.elements.length;
-    });
+    const contexts = await runContextIterations({ warmup, iterations }, (ctx) =>
+      ctx.measureAsync("requireOSMData", async () => {
+        const data = await fetcher.fetch(boundary);
+        elementCount = data.elements.length;
+      }),
+    );
 
     if (previousCacheDir === undefined) delete process.env.OSM_CACHE_DIR;
     else process.env.OSM_CACHE_DIR = previousCacheDir;
     rmSync(cacheDir, { recursive: true, force: true });
 
-    const stages = recorder.result();
+    const stages = summarizeContexts(contexts);
     return {
       scenario: "cache-read",
       stages,

@@ -1,11 +1,14 @@
 /**
  * 計測ハーネスの共通部品。
  *
- * CPU の揺れを抑えるため中央値と暖機を使う。
- * シナリオが使う記法は `StageRecorder` 1 つに統一している。
+ * CPU の揺れを抑えるため RequestContext と中央値を使う。
+ * シナリオは RequestContext.measure / measureAsync で段を計測する。
  *
  * @ref README.md#出力の読み方
  */
+
+import type { RecordingBackend } from "../../src/lib/tracing";
+import { RequestContext } from "../../src/lib/tracing/requestContext";
 
 export type Samples = {
   /** 実測した回の中央値 [ms] */
@@ -41,96 +44,50 @@ export type MeasureOptions = {
   iterations: number;
 };
 
+const noopBackend: RecordingBackend = {
+  insertRequest: () => undefined,
+  finishRequest: () => {},
+  insertLogLine: () => {},
+};
+
+/** トレース DB へ書かない計測コンテキストを作る */
+export function createBenchContext(): RequestContext {
+  return new RequestContext(new Date(), "BENCH", "bench://local", noopBackend);
+}
+
 /**
- * `fn` を繰り返し実行して回ごとの所要時間を集める（暖機の回も含める）。
- *
- * `setup` は毎回走らせてから `fn` を測り、その戻り値を `fn` に渡す。
- * データの準備（clone やキャッシュの貼替など）のコストを測定に含めないため、
- * 準備は `setup` に分ける。グラフは破壊的に書き換わるため毎回作り直すこと。
- *
- * 素のサンプル列を返すので、呼び出し側で暖機を捨てて中央値にまとめることもできる。
+ * 指定回数 run し、暖機ぶんを除いた RequestContext を返す。
+ * 1 回ごとに新しいコンテキストを作る。
  */
-export async function sampleRuns<S>(
-  setup: () => S | Promise<S>,
-  fn: (prepared: S) => void | Promise<void>,
+export async function runContextIterations(
   { warmup, iterations }: MeasureOptions,
-): Promise<number[]> {
-  const samples: number[] = [];
+  fn: (ctx: RequestContext, i: number) => void | Promise<void>,
+): Promise<RequestContext[]> {
+  const contexts: RequestContext[] = [];
   for (let i = 0; i < warmup + iterations; i++) {
-    const prepared = await setup();
-    const start = performance.now();
-    await fn(prepared);
-    samples.push(performance.now() - start);
+    const ctx = createBenchContext();
+    await fn(ctx, i);
+    if (i >= warmup) contexts.push(ctx);
   }
-  return samples;
+  return contexts;
+}
+
+/** 暖機を除いた RequestContext の計測値を段ごとに中央値集計する */
+export function summarizeContexts(contexts: RequestContext[]): Record<string, Samples> {
+  const byName = new Map<string, number[]>();
+  for (const ctx of contexts) {
+    for (const entry of ctx.measuredEntries) {
+      const list = byName.get(entry.name);
+      if (list === undefined) byName.set(entry.name, [entry.endTime - entry.startTime]);
+      else list.push(entry.endTime - entry.startTime);
+    }
+  }
+  const stages: Record<string, Samples> = {};
+  for (const [name, samples] of byName) stages[name] = summarize(samples);
+  return stages;
 }
 
 /** 再帰的に deeply copy する。グラフは破壊されるので毎回の clone に必須 */
 export function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
-}
-
-/** 開始時刻を保持し、呼ぶたびにその時点からの経過時間を返す */
-export function stopwatch(): () => number {
-  const start = performance.now();
-  return () => performance.now() - start;
-}
-
-/**
- * 1 シナリオ分の測定項目を段ごとに集めるレコーダ。
- *
- * 段の名は自由な文字列で、型では絞らない。
- * 段の名前はそのまま出力の測定項目 ID になる。
- * 暖機ぶんは `result()` でまとめて落とす。
- */
-export class StageRecorder {
-  private readonly samples = new Map<string, number[]>();
-  private last = performance.now();
-
-  constructor(private readonly options: MeasureOptions) {}
-
-  /**
-   * 計測の開始位置を現在時刻に戻す。
-   *
-   * データの準備（clone など）を測り込まないように、準備のあとに呼ぶ。
-   */
-  reset(): void {
-    this.last = performance.now();
-  }
-
-  /** 直前の mark からの経過時間を測定項目に積む */
-  mark(stage: string): void {
-    const now = performance.now();
-    const list = this.samples.get(stage);
-    if (list === undefined) this.samples.set(stage, [now - this.last]);
-    else list.push(now - this.last);
-    this.last = now;
-  }
-
-  /** 段だけの処理を繰り返し測る。データの準備は `setup` で行う */
-  async measure<R>(
-    stage: string,
-    setup: () => R | Promise<R>,
-    fn: (prepared: R) => void | Promise<void>,
-  ): Promise<void> {
-    this.record(stage, await sampleRuns(setup, fn, this.options));
-  }
-
-  /** 実行時に段が確定する測定項目に、回ごとの所要時間（暖機の回も含めた列）を積む */
-  record(stage: string, samples: number[]): void {
-    const list = this.samples.get(stage);
-    if (list === undefined) this.samples.set(stage, [...samples]);
-    else list.push(...samples);
-  }
-
-  /** 暖機回ぶんを捨てて、測った段の中央値を取り直す */
-  result(): Record<string, Samples> {
-    const result: Record<string, Samples> = {};
-    for (const [stage, all] of this.samples) {
-      const kept = all.slice(this.options.warmup);
-      if (kept.length === 0) continue;
-      result[stage] = summarize(kept);
-    }
-    return result;
-  }
 }

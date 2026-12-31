@@ -30,10 +30,17 @@ ID の一覧表を持つと、シナリオを追加するたびに段の一覧�
 段の名前を変えると JSON のキーが変わるので、出力を見たときに変更に気づける。
 typo の検出はコンパイルではなく、出力の読み合わせに任せる。
 
+## 本番と同じ RequestContext で測る
+
+本番の `RequestContext` と同じ `measure` / `measureAsync` で段を計測する。
+計測ごとに新しいコンテキストを作り、トレース DB へ書かない空の backend を渡す。
+段の名前と計測の形を本番と揃え、ユーザー時間・システム時間も同じ経路で集められるようにする。
+
 ## 中央値と暖機を使う
 
 CPU の負荷は一定ではないので、1 回の値ではなく暖機を除いた複数回の中央値を採用する。
-`StageRecorder` が暖機ぶんを捨て、`median` / `min` / `max` / `iterations` / `total` にまとめる。
+`runContextIterations` が暖機ぶんを捨て、`summarizeContexts` が
+`median` / `min` / `max` / `iterations` / `total` にまとめる。
 `min` と `max` の開きが大きい段は、GC や他プロセスの負荷の影響を示す。
 
 ## フィクスチャは本番キャッシュと共有する

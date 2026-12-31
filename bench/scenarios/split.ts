@@ -1,7 +1,7 @@
 import { splitOSMData } from "../../src/lib/osm/osm-data";
 import { divideBoundary } from "../../src/lib/osm/boundary";
 import { fixtureBoundary, loadFixture } from "../lib/data";
-import { clone, StageRecorder } from "../lib/harness";
+import { clone, runContextIterations, summarizeContexts } from "../lib/harness";
 import type { Scenario, ScenarioResult } from "./types";
 
 /**
@@ -19,16 +19,14 @@ export const splitScenario: Scenario = {
   async run({ iterations, warmup }): Promise<ScenarioResult> {
     const fixture = loadFixture();
     const queries = divideBoundary(fixtureBoundary());
-    const recorder = new StageRecorder({ warmup, iterations });
-    await recorder.measure(
-      "splitOSMData",
-      // clone は測定対象ではないので setup 側で行う
-      () => clone(fixture),
-      (data) => {
+    const contexts = await runContextIterations({ warmup, iterations }, (ctx) => {
+      // clone は測定対象ではないので measure の外で行う
+      const data = clone(fixture);
+      ctx.measure("splitOSMData", () => {
         splitOSMData(queries, [data]);
-      },
-    );
-    const stages = recorder.result();
+      });
+    });
+    const stages = summarizeContexts(contexts);
     return {
       scenario: "split",
       stages,

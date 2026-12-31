@@ -13,7 +13,7 @@ import { splitOSMData, mergeOSMData, trimOSMData } from "../../src/lib/osm/osm-d
 import { parsedProfile } from "../lib/profile";
 import { divideBoundary, simplifyBoundaries } from "../../src/lib/osm/boundary";
 import { clone, fixtureBoundary, loadFixture, pickEndpointsOnMainComponent } from "../lib/data";
-import { StageRecorder } from "../lib/harness";
+import { runContextIterations, summarizeContexts } from "../lib/harness";
 import type { Scenario } from "./types";
 
 /**
@@ -32,7 +32,7 @@ const MODE: ModeId = "car";
 export const pipelineScenario: Scenario = {
   name: "pipeline",
   description: "1 回の経路探索（キャッシュ済み）にかかる CPU を段ごとに測る",
-  run({ iterations, warmup }) {
+  async run({ iterations, warmup }) {
     const profile = parsedProfile(MODE);
     const parameters = MODE_PROFILES[MODE].defaultParameters;
     const fixture = loadFixture();
@@ -45,74 +45,51 @@ export const pipelineScenario: Scenario = {
     const probe = buildSearchGraph(trimOSMDataByMode(clone(fixture), profile));
     const { begin, end } = pickEndpointsOnMainComponent(mainComponentCoordinates(probe));
 
-    const recorder = new StageRecorder({ warmup, iterations });
     let info: Record<string, string | number | boolean> = {};
-
-    for (let i = 0; i < iterations + warmup; i++) {
-      // clone は測定対象ではない。計測の開始位置だけ先へ進めてから測り始める
+    const contexts = await runContextIterations({ warmup, iterations }, (ctx, i) => {
+      // clone は測定対象ではないので measure の外で行う
       const data = clone(fixture);
-      recorder.reset();
 
-      const divided = divideBoundary(boundary);
-      recorder.mark("divideBoundary");
-
-      const simplified = simplifyBoundaries(divided);
-      recorder.mark("simplifyBoundaries");
-
-      const split = splitOSMData(divided, [data]);
-      recorder.mark("splitOSMData");
+      const divided = ctx.measure("divideBoundary", () => divideBoundary(boundary));
+      const simplified = ctx.measure("simplifyBoundaries", () => simplifyBoundaries(divided));
+      const split = ctx.measure("splitOSMData", () => splitOSMData(divided, [data]));
 
       // getOsmDataFetcher の read 側と同じ構造: セルごとのデータを結合してから境界で trim する
       const merged: App.OSMData = { elements: [] };
-      mergeOSMData(merged, split.map(([, chunk]) => chunk));
-      recorder.mark("mergeOSMData");
+      ctx.measure("mergeOSMData", () => mergeOSMData(merged, split.map(([, chunk]) => chunk)));
+      ctx.measure("trimOSMData", () => trimOSMData(merged, boundary));
 
-      trimOSMData(merged, boundary);
-      recorder.mark("trimOSMData");
-
-      const osmData = trimOSMDataByMode(data, profile);
-      recorder.mark("trimOSMDataByMode");
-
-      const osmGraph = transformOSMMapToOSMGraph(osmData);
-      recorder.mark("transformOSMMapToOSMGraph");
-
-      const crossGraph = CrossConvert(osmGraph);
+      const osmData = ctx.measure("trimOSMDataByMode", () => trimOSMDataByMode(data, profile));
+      const osmGraph = ctx.measure("transformOSMMapToOSMGraph", () => transformOSMMapToOSMGraph(osmData));
+      const crossGraph = ctx.measure("CrossConvert", () => CrossConvert(osmGraph));
       if (crossGraph instanceof Error) throw crossGraph;
-      recorder.mark("CrossConvert");
-
-      const searchGraph = fold2DegreeEdges(crossGraph);
+      const searchGraph = ctx.measure("fold2DegreeEdges", () => fold2DegreeEdges(crossGraph));
       if (searchGraph instanceof Error) throw searchGraph;
-      recorder.mark("fold2DegreeEdges");
+      const mainEdges = ctx.measure("largestComponentEdges", () => largestComponentEdges(searchGraph));
 
-      const mainEdges = largestComponentEdges(searchGraph);
-      recorder.mark("largestComponentEdges");
+      const [beginNode, endNode] = ctx.measure("transientSplit", () => [
+        transientSplit(searchGraph, begin, mainEdges),
+        transientSplit(searchGraph, end, mainEdges),
+      ] as const);
 
-      const beginNode = transientSplit(searchGraph, begin, mainEdges);
-      const endNode = transientSplit(searchGraph, end, mainEdges);
-      recorder.mark("transientSplit");
-
-      const path = pathFind(searchGraph, [beginNode], [endNode], parameters, profile);
-      recorder.mark("pathFind");
+      const path = ctx.measure("pathFind", () => pathFind(searchGraph, [beginNode], [endNode], parameters, profile));
 
       // 急カーブを検出しなくても段の測定値は意味を持つ
-      const junctions = collectRoadJunctions(osmData);
-      recorder.mark("collectRoadJunctions");
-
-      const sharpTurnCount =
+      const junctions = ctx.measure("collectRoadJunctions", () => collectRoadJunctions(osmData));
+      const sharpTurnCount = ctx.measure("detectSharpTurnsOnPath", () =>
         profile.sharpTurnMinRadius === undefined || path.length === 0
           ? 0
           : detectSharpTurnsOnPath(searchGraph, path, beginNode, {
             minRadius: profile.sharpTurnMinRadius,
             junctions,
             bounds: boundary,
-          }).length;
-      recorder.mark("detectSharpTurnsOnPath");
+          }).length,
+      );
 
       const segments = path.flatMap((edgeId) =>
         "segments" in searchGraph.edges[edgeId] ? searchGraph.edges[edgeId].segments : [],
       );
-      measureSegmentsWidthCoverage(segments);
-      recorder.mark("measureSegmentsWidthCoverage");
+      ctx.measure("measureSegmentsWidthCoverage", () => measureSegmentsWidthCoverage(segments));
 
       if (i === warmup) {
         info = {
@@ -129,9 +106,9 @@ export const pipelineScenario: Scenario = {
           sharpTurnCount,
         };
       }
-    }
+    });
 
-    const stages = recorder.result();
+    const stages = summarizeContexts(contexts);
     return {
       scenario: "pipeline",
       stages,

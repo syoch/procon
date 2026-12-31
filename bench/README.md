@@ -61,11 +61,14 @@ ID は `{シナリオ}/{段}` です。
 
 段の名前は文字列で、型では絞りません。
 
+段の計測には本番と同じ `RequestContext` を使い、トレース DB には書き込みません。
+
 | 記法 | 用途 |
 |---|---|
-| `recorder.mark("段")` | 1 パスの中の区切りを測る（`pipeline`） |
-| `recorder.measure("段", setup, fn)` | 段だけの処理を暖機込みで繰り返し測る（`split` / `cache-read`） |
-| `recorder.record("段", samples)` | 生のサンプル列を積む（`measure` の内部で使用） |
+| `ctx.measure("段", fn)` | 同期処理を測る（`pipeline` / `split`） |
+| `ctx.measureAsync("段", fn)` | 非同期処理を測る（`cache-read`） |
+
+`runContextIterations` が暖機込みで繰り返し、`summarizeContexts` が暖機を除いて中央値にまとめます。
 
 ID の設計判断は [`docs/設計/09-bench性能評価.md`](../docs/設計/09-bench性能評価.md) に置いてあります。
 
@@ -135,7 +138,7 @@ bench/
 ├── run.ts                         # エントリ。引数解析・計測・出力
 ├── lib/
 │   ├── data.ts                    # フィクスチャ読み込み・始点終点の決定
-│   ├── harness.ts                 # 暖機・反復・中央値集計と StageRecorder
+│   ├── harness.ts                 # RequestContext による反復・暖機・中央値集計
 │   ├── profile.ts                 # モードのプロファイル読み込み
 │   └── report.ts                  # 結果 JSON の型
 ├── scenarios/
