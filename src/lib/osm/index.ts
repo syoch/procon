@@ -24,7 +24,7 @@ export type OsmDataFetcherOptions = {
   selfEndpoint: string | null;
   /** 外部ミラーの endpoint */
   externalEndpoint: string;
-  /** 外部セルのキャッシュ。参照順に並べる */
+  /** self / 外部セルで共有するキャッシュ。参照順に並べる */
   caches: CacheManager<Boundary, App.OSMData>[];
   /** fetcher の生成。テストやベンチで取得を差し替える */
   createFetcher?: (endpoint: string, maxCellLimit: number | null) => Fetcher<Boundary[], App.OSMData>;
@@ -37,8 +37,8 @@ export type OsmDataFetcherOptions = {
 /**
  * OSM 取得の経路を組み立てる。
  *
- * 自前カバレッジ内のセルは自前から取得してキャッシュしない。
- * それ以外のセルは in-flight 共有とキャッシュを経由して外部ミラーから取得する。
+ * 自前カバレッジ内のセルは自前から、それ以外のセルは外部ミラーから取得する。
+ * 両方とも in-flight 共有とキャッシュを経由する。
  * 最後に bbox へ trim して、セル単位の余分なデータを探索側へ渡さない。
  */
 export function createOsmDataFetcher(options: OsmDataFetcherOptions): OsmDataFetcher {
@@ -46,9 +46,16 @@ export function createOsmDataFetcher(options: OsmDataFetcherOptions): OsmDataFet
   const maxCells = options.maxCells ?? MAX_OSM_CELLS;
 
   // selfEndpoint が null のとき条件は常に false なので selfFetcher は呼ばれない
-  const selfFetcher = createFetcher(
-    options.selfEndpoint ?? options.externalEndpoint,
-    options.selfMaxCells ?? null,
+  const selfFetcher = cachedArrayFetcher(
+    options.caches,
+    ongoingDedupedFetcher(
+      createFetcher(options.selfEndpoint ?? options.externalEndpoint, options.selfMaxCells ?? null),
+      (x, y) => y ? [...x, y] : x,
+      boundaryCacheKey,
+    ),
+    (x: App.OSMData[], y: App.OSMData[] | null) =>
+      mergeOSMData({ elements: [] }, [...x, ...(y ?? [])]),
+    splitOSMData,
   );
   const externalFetcher = cachedArrayFetcher(
     options.caches,

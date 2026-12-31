@@ -42,7 +42,8 @@ export function selfHostedConfig(): SelfHostedConfig | null {
 /**
  * その boundary を自前 Overpass が担当するか。担当するのは「完全に内」だけ。
  *
- * キャッシュの判定に使う。自前の結果はキャッシュしない。
+ * 経路の判定に使う。
+ * 自前の結果も外部と同じキャッシュに保存する。
  * 跨ぐものは外部が担当するので false（外部の結果としてキャッシュしてよい）。
  */
 export function isSelfHostedBoundary(bound: Boundary): boolean {

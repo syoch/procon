@@ -71,7 +71,7 @@ describe("カバレッジ境界をまたぐセル", () => {
         expect(saved[0].data.elements.map((e) => e.id).sort((a, b) => a - b)).toEqual([11, 101]);
     });
 
-    test("完全に内のセルは自前から取り、キャッシュしない", async () => {
+    test("完全に内のセルは自前から取り、キャッシュする", async () => {
         const { fetch, calls } = fakeFetch();
         const saveCache = vi.fn();
         const cache: CacheManager<Boundary, App.OSMData> = { read: vi.fn().mockResolvedValue(null), save: saveCache };
@@ -85,6 +85,22 @@ describe("カバレッジ境界をまたぐセル", () => {
         await fetcher.fetch(INSIDE_CELL);
 
         expect(calls).toEqual([{ endpoint: SELF, boundaries: [INSIDE_CELL] }]);
-        expect(saveCache).not.toHaveBeenCalled();
+        expect(saveCache).toHaveBeenCalledTimes(1);
+        expect(saveCache.mock.calls[0][0]).toEqual(INSIDE_CELL);
+    });
+
+    test("同一セルへの並行取得は self 側でも in-flight 重複排除される", async () => {
+        const { fetch, calls } = fakeFetch();
+        const cache: CacheManager<Boundary, App.OSMData> = { read: vi.fn().mockResolvedValue(null), save: vi.fn() };
+        const fetcher = createOsmDataFetcher({
+            selfEndpoint: SELF,
+            externalEndpoint: FALLBACK,
+            caches: [cache],
+            createFetcher: (endpoint) => ({ fetch: (boundaries) => fetch(endpoint, boundaries) }),
+        });
+
+        await Promise.all([fetcher.fetch(INSIDE_CELL), fetcher.fetch(INSIDE_CELL)]);
+
+        expect(calls).toEqual([{ endpoint: SELF, boundaries: [INSIDE_CELL] }]);
     });
 });
