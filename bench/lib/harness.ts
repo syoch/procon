@@ -72,6 +72,30 @@ export async function runContextIterations(
   return contexts;
 }
 
+export type TimingTotals = {
+  /** 実測イテレーション全体のユーザー CPU 時間 [ms] */
+  user: number;
+  /** 実測イテレーション全体のシステム CPU 時間 [ms] */
+  system: number;
+  /** 実測イテレーション全体の経過時間 [ms] */
+  total: number;
+};
+
+/** 暖機を除いた RequestContext の CPU 時間と経過時間を合計する */
+export function summarizeTimingTotals(contexts: RequestContext[]): TimingTotals {
+  let user = 0;
+  let system = 0;
+  let total = 0;
+  for (const ctx of contexts) {
+    for (const entry of ctx.measuredEntries) {
+      user += entry.userDuration / 1000;
+      system += entry.systemDuration / 1000;
+      total += entry.endTime - entry.startTime;
+    }
+  }
+  return { user, system, total };
+}
+
 /** 暖機を除いた RequestContext の計測値を段ごとに中央値集計する */
 export function summarizeContexts(contexts: RequestContext[]): Record<string, Samples> {
   const byName = new Map<string, number[]>();

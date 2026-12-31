@@ -1,15 +1,13 @@
 import { mkdirSync, writeFileSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { pipelineScenario } from "./scenarios/pipeline";
-import { splitScenario } from "./scenarios/split";
-import { cacheReadScenario } from "./scenarios/cache-read";
+import { osmCacheScenarios } from "./scenarios/osm-cache";
 import type { Scenario, ScenarioResult } from "./scenarios/types";
 import { readFixtureStats } from "./lib/data";
 import type { Samples } from "./lib/harness";
 import type { BenchReport, Measurement, ScenarioSummary } from "./lib/report";
 
-const SCENARIOS: Scenario[] = [pipelineScenario, splitScenario, cacheReadScenario];
+const SCENARIOS: Scenario[] = osmCacheScenarios;
 
 type Options = {
   /** 実行するシナリオ名（未指定なら全部） */
@@ -108,6 +106,10 @@ function printResult(result: ScenarioResult) {
     );
   }
   console.log(`  ${"total".padEnd(ID_WIDTH)}${ms(result.total).padStart(10)}`);
+  if (result.timing) {
+    const t = result.timing;
+    console.log(`  user=${ms(t.user)} sys=${ms(t.system)} total=${ms(t.total)}`);
+  }
 }
 
 /**
@@ -233,6 +235,7 @@ function toScenarioSummary(result: ScenarioResult): ScenarioSummary {
   return {
     scenario: result.scenario,
     total: result.total,
+    ...(result.timing === undefined ? {} : { timing: result.timing }),
     ...(result.info === undefined ? {} : { info: result.info }),
   };
 }

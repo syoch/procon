@@ -1,4 +1,4 @@
-import type { Samples } from "../lib/harness";
+import type { Samples, TimingTotals } from "../lib/harness";
 
 export type ScenarioContext = {
   /** 実測回数 */
@@ -14,6 +14,8 @@ export type ScenarioResult = {
   stages: Record<string, Samples>;
   /** 各段の中央値を足したもの [ms] */
   total: number;
+  /** 実測イテレーション全体の user / sys / total [ms] */
+  timing?: TimingTotals;
   /** シナリオごとの補足情報（データ規模・グラフ規模など） */
   info?: Record<string, string | number | boolean>;
 };

@@ -3,7 +3,7 @@
  *
  * @ref README.md#結果-json
  */
-import type { Samples } from "./harness";
+import type { Samples, TimingTotals } from "./harness";
 
 /** 1 件の測定値 */
 export type Measurement = Samples;
@@ -13,6 +13,8 @@ export type ScenarioSummary = {
   scenario: string;
   /** 各段の中央値を足したもの [ms] */
   total: number;
+  /** 実測イテレーション全体の user / sys / total [ms] */
+  timing?: TimingTotals;
   info?: Record<string, string | number | boolean>;
 };
 
