@@ -24,7 +24,7 @@ export type OsmDataFetcherOptions = {
   selfEndpoint: string | null;
   /** 外部ミラーの endpoint */
   externalEndpoint: string;
-  /** 外部セルのキャッシュ。参照順に並べる */
+  /** self / 外部セルで共有するキャッシュ。参照順に並べる */
   caches: CacheManager<Boundary, App.OSMData>[];
   /** fetcher の生成。テストやベンチで取得を差し替える */
   createFetcher?: (endpoint: string, maxCellLimit: number | null) => Fetcher<Boundary[], App.OSMData>;
@@ -37,35 +37,35 @@ export type OsmDataFetcherOptions = {
 /**
  * OSM 取得の経路を組み立てる。
  *
- * 自前カバレッジ内のセルは自前から取得してキャッシュしない。
- * それ以外のセルは in-flight 共有とキャッシュを経由して外部ミラーから取得する。
+ * 自前カバレッジ内のセルは自前から、それ以外のセルは外部ミラーから取得する。
+ * 両方とも in-flight 共有とキャッシュを経由する。
  * 最後に bbox へ trim して、セル単位の余分なデータを探索側へ渡さない。
  */
 export function createOsmDataFetcher(options: OsmDataFetcherOptions): OsmDataFetcher {
   const createFetcher = options.createFetcher ?? osmFetcher;
   const maxCells = options.maxCells ?? MAX_OSM_CELLS;
 
-  // selfEndpoint が null のとき条件は常に false なので selfFetcher は呼ばれない
-  const selfFetcher = createFetcher(
-    options.selfEndpoint ?? options.externalEndpoint,
-    options.selfMaxCells ?? null,
-  );
-  const externalFetcher = cachedArrayFetcher(
+  const externalFetcher = createFetcher(options.externalEndpoint, maxCells);
+  // selfEndpoint が無いときは switchFetcher を挟まず外部 fetcher 単体にする
+  const routedFetcher = options.selfEndpoint
+    ? switchFetcher(
+      (query: Boundary) => isSelfHostedBoundary(query),
+      createFetcher(options.selfEndpoint, options.selfMaxCells ?? null),
+      externalFetcher,
+      (_queries: Boundary[], x: App.OSMData, y: App.OSMData) => mergeOSMData(x, [y]),
+    )
+    : externalFetcher;
+
+  const cellsFetcher = cachedArrayFetcher(
     options.caches,
     ongoingDedupedFetcher(
-      createFetcher(options.externalEndpoint, maxCells),
+      routedFetcher,
       (x, y) => y ? [...x, y] : x,
       boundaryCacheKey,
     ),
     (x: App.OSMData[], y: App.OSMData[] | null) =>
       mergeOSMData({ elements: [] }, [...x, ...(y ?? [])]),
     splitOSMData,
-  );
-  const cellsFetcher = switchFetcher(
-    (query: Boundary) => isSelfHostedBoundary(query),
-    selfFetcher,
-    externalFetcher,
-    (_queries: Boundary[], x: App.OSMData, y: App.OSMData) => mergeOSMData(x, [y]),
   );
 
   return mapFetcher(
