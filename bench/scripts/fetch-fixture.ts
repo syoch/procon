@@ -19,14 +19,14 @@ const cacheManager = getOsmFsCache();
 /**
  * 取得する領域（長岡市中心部）。
  *
- * セル境界にスナップした値にして、`divideBoundary` が 8 セルちょうどになるようにしている。
+ * セル境界にスナップした値にして、`divideBoundary` が 16 セルちょうどになるようにしている。
  * フィクスチャの大きさが変わると全測定項目の絶対値も変わるので、
  * セル数と大きさを固定した値にして、変えた理由が分かるようにしている。
  */
 const BOUNDARY: Boundary = {
   minLat: 37.421875,
   minLng: 138.84375,
-  maxLat: 37.453125,
+  maxLat: 37.484375,
   maxLng: 138.90625,
 };
 
