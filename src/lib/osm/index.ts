@@ -45,34 +45,27 @@ export function createOsmDataFetcher(options: OsmDataFetcherOptions): OsmDataFet
   const createFetcher = options.createFetcher ?? osmFetcher;
   const maxCells = options.maxCells ?? MAX_OSM_CELLS;
 
-  // selfEndpoint が null のとき条件は常に false なので selfFetcher は呼ばれない
-  const selfFetcher = cachedArrayFetcher(
+  const externalFetcher = createFetcher(options.externalEndpoint, maxCells);
+  // selfEndpoint が無いときは switchFetcher を挟まず外部 fetcher 単体にする
+  const routedFetcher = options.selfEndpoint
+    ? switchFetcher(
+      (query: Boundary) => isSelfHostedBoundary(query),
+      createFetcher(options.selfEndpoint, options.selfMaxCells ?? null),
+      externalFetcher,
+      (_queries: Boundary[], x: App.OSMData, y: App.OSMData) => mergeOSMData(x, [y]),
+    )
+    : externalFetcher;
+
+  const cellsFetcher = cachedArrayFetcher(
     options.caches,
     ongoingDedupedFetcher(
-      createFetcher(options.selfEndpoint ?? options.externalEndpoint, options.selfMaxCells ?? null),
+      routedFetcher,
       (x, y) => y ? [...x, y] : x,
       boundaryCacheKey,
     ),
     (x: App.OSMData[], y: App.OSMData[] | null) =>
       mergeOSMData({ elements: [] }, [...x, ...(y ?? [])]),
     splitOSMData,
-  );
-  const externalFetcher = cachedArrayFetcher(
-    options.caches,
-    ongoingDedupedFetcher(
-      createFetcher(options.externalEndpoint, maxCells),
-      (x, y) => y ? [...x, y] : x,
-      boundaryCacheKey,
-    ),
-    (x: App.OSMData[], y: App.OSMData[] | null) =>
-      mergeOSMData({ elements: [] }, [...x, ...(y ?? [])]),
-    splitOSMData,
-  );
-  const cellsFetcher = switchFetcher(
-    (query: Boundary) => isSelfHostedBoundary(query),
-    selfFetcher,
-    externalFetcher,
-    (_queries: Boundary[], x: App.OSMData, y: App.OSMData) => mergeOSMData(x, [y]),
   );
 
   return mapFetcher(
