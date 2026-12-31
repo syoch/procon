@@ -77,9 +77,7 @@ ID の設計判断は [`docs/設計/09-bench性能評価.md`](../docs/設計/09-
   暖機を入れないと JIT の最適化前の回が中央値に混ざります。
 - `min` と `max` の差が大きい段は、最適化前か GC の影響を受けています。
   そのときは `node --cpu-prof` で hot 関数を特定します。
-- 最初に出る行は `fixture: ...` / `node: ...` / `reference: ...` です。
-  `reference:` は段の結果ではなく、機械そのものの速度を測った値です。
-  計測の前に 1 回だけ測るので、シナリオのログと混ざりません。
+- 最初に出る行は `fixture: ...` / `node: ...` です。
 - 計測中の console 出力は要約されます。
   `transientSplit` はフィクスチャ内の長さゼロの way ごとに「エッジの長さがゼロです」を出します。
   そのため回数だけまとめて出ます。
@@ -91,7 +89,6 @@ ID の設計判断は [`docs/設計/09-bench性能評価.md`](../docs/設計/09-
 
 | キー | 中身 |
 |---|---|
-| `reference` | 開始時のマシン速度の基準（`median` / `min` / `max` / `iterations` / `total`） |
 | `measurements` | 測定項目 ID -> 測定値（同じ 5 フィールド） |
 | `results` | シナリオごとの補足（データ規模・合計時間） |
 
@@ -140,7 +137,6 @@ bench/
 │   ├── data.ts                    # フィクスチャ読み込み・始点終点の決定
 │   ├── harness.ts                 # 暖機・反復・中央値集計と StageRecorder
 │   ├── profile.ts                 # モードのプロファイル読み込み
-│   ├── reference.ts               # マシン速度の基準測定
 │   └── report.ts                  # 結果 JSON の型
 ├── scenarios/
 │   ├── types.ts                   # Scenario と ScenarioResult の型

@@ -18,8 +18,6 @@ export type ScenarioSummary = {
 
 /** bench が書き出す結果 JSON */
 export type BenchReport = {
-  /** 開始時のマシン速度の基準 */
-  reference: Measurement;
   /** 測定項目 ID -> 測定値 */
   measurements: Record<string, Measurement>;
   /** シナリオごとの補足 */

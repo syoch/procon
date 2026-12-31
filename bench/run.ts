@@ -7,7 +7,6 @@ import { cacheReadScenario } from "./scenarios/cache-read";
 import type { Scenario, ScenarioResult } from "./scenarios/types";
 import { readFixtureStats } from "./lib/data";
 import type { Samples } from "./lib/harness";
-import { measureReference } from "./lib/reference";
 import type { BenchReport, Measurement, ScenarioSummary } from "./lib/report";
 
 const SCENARIOS: Scenario[] = [pipelineScenario, splitScenario, cacheReadScenario];
@@ -79,21 +78,10 @@ function printUsage() {
 例:
   pnpm bench --iterations 20 --warmup 5
   pnpm bench --iterations 30 --warmup 5 --scenario pipeline
-  pnpm bench --iterations 20 --warmup 5 --json /tmp/bench.json --quiet
-
-計測の最初に、アプリに依存しない固定仕事量の基準測定を 1 回出す。
-この値は実行環境の速さの目安として使う。`);
+  pnpm bench --iterations 20 --warmup 5 --json /tmp/bench.json --quiet`);
 }
 
 const ms = (value: number) => (Number.isNaN(value) ? "-" : `${value.toFixed(2)}ms`);
-
-/** マシン速度の基準を 1 行で出す */
-function printReference(reference: Samples) {
-  console.log(
-    `reference: ${ms(reference.median)} ` +
-      `(min=${ms(reference.min)}, max=${ms(reference.max)}, ${reference.iterations} 回)`,
-  );
-}
 
 /** 測定項目 ID は 50 桁で揃える */
 const ID_WIDTH = 50;
@@ -200,9 +188,6 @@ async function main() {
 
   const results: ScenarioResult[] = [];
   const measurements: Record<string, Measurement> = {};
-  // 計測対象に触る前に基準測定を済ませる。フィクスチャ展開直後のメモリ状態の影響を避けるため。
-  const reference = await measureReference();
-  if (!options.quiet) printReference(reference);
 
   for (const scenario of selected) {
     const { value, log } = await withSummarizedOutput(() =>
@@ -225,7 +210,6 @@ async function main() {
 
   if (options.json) {
     const payload: BenchReport = {
-      reference,
       measurements,
       results: results.map(toScenarioSummary),
     };
